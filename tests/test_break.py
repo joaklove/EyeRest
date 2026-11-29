@@ -6,13 +6,17 @@
 
 from __future__ import annotations
 
+import math
 import unittest
 from unittest.mock import MagicMock
 
 from app.config import defaults
 from app.core.activity_monitor import ActivityMonitor
 from app.core.break_engine import BreakEngine
+from app.core.clock import FakeClock
 from app.core.event_bus import EventBus, EventType
+from app.core.screen_session import ScreenSessionEngine
+from app.core.state_machine import AppState, StateMachine
 
 
 class FakeTimerEngine:
@@ -340,6 +344,75 @@ class TestBreakEngine(unittest.TestCase):
         )
         # 跳过也计入今日休息数
         self.assertEqual(self.engine.get_break_count_today(), 1)
+
+    # ------------------------------------------------------------------
+    # 开关与主动操作回归
+    # ------------------------------------------------------------------
+    def test_disabled_look_away_never_triggers(self) -> None:
+        self.engine.update_settings({"look_away_enabled": False})
+        self.timer.active_seconds = defaults.SHORT_WORK_DURATION + 1
+        self.engine.tick()
+        self.state.on_break_triggered.assert_not_called()
+        self.state.on_break_warning.assert_not_called()
+        self.assertFalse(self.engine.is_break_in_progress())
+
+        self.engine.on_break_start("short")
+        self.assertFalse(self.engine.is_break_in_progress())
+
+    def test_all_layers_disabled_has_infinite_remaining(self) -> None:
+        self.engine.update_settings({
+            "look_away_enabled": False,
+            "deep_break_enabled": False,
+        })
+        self.timer.active_seconds = 99999
+        self.assertTrue(math.isinf(self.engine.get_remaining_seconds()))
+        self.assertTrue(math.isinf(self.engine.get_long_remaining_seconds()))
+        self.assertFalse(self.engine.should_warn())
+        self.assertFalse(self.engine.should_break())
+        self.engine.tick()
+        self.assertFalse(self.engine.is_break_in_progress())
+
+    def test_immediate_break_from_active(self) -> None:
+        self.engine.on_break_start("short", immediate=True)
+        self.state.on_immediate_break.assert_called_once_with("short")
+        self.state.on_break_triggered.assert_not_called()
+        self.assertTrue(self.engine.is_break_in_progress())
+
+    def test_rejected_immediate_break_releases_lock(self) -> None:
+        self.state.on_immediate_break.return_value = False
+        self.engine.on_break_start("short", immediate=True)
+        self.assertFalse(self.engine.is_break_in_progress())
+        self.assertFalse(any(et == EventType.BREAK_TRIGGERED for et, _ in self.events))
+
+    def test_postpone_active_break_preserves_exposure(self) -> None:
+        clock = FakeClock()
+        session = ScreenSessionEngine(
+            clock=clock,
+            idle_provider=lambda: 0.0,
+            away_threshold=99999,
+            natural_rest_threshold=99999,
+        )
+        timer = FakeTimerEngine()
+        state = StateMachine(timer_engine=timer, event_bus=EventBus())
+        state.start_protection()
+        for _ in range(10):
+            clock.advance(1)
+            session.tick()
+        state.on_break_warning()
+        engine = BreakEngine(
+            timer_engine=timer,
+            state_machine=state,
+            event_bus=EventBus(),
+            config={"SHORT_WORK_DURATION": 10, "SHORT_BREAK_DURATION": 20},
+            session_engine=session,
+        )
+        engine.on_break_start("short")
+        self.assertTrue(engine.is_break_in_progress())
+        self.assertTrue(engine.on_postpone())
+        self.assertFalse(engine.is_break_in_progress())
+        self.assertEqual(state.get_state(), AppState.ACTIVE)
+        self.assertAlmostEqual(session.exposure_seconds, 10.0)
+        self.assertEqual(timer.reset_calls, 2)  # 仅状态机回退计时被重置
 
     # ------------------------------------------------------------------
     # 延迟机制

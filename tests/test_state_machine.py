@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import unittest
 from typing import Optional
+from unittest import mock
 
 from app.config import defaults
 from app.core.activity_monitor import ActivityState
@@ -239,6 +240,28 @@ class TestNormalBreakFlow(unittest.TestCase):
         # ACTIVE 不直接响应
         self.assertFalse(sm.on_break_triggered())
 
+    def test_immediate_break_allowed_from_active(self) -> None:
+        sm, _, _, _ = make_sm()
+        sm.start_protection()
+        self.assertTrue(sm.on_immediate_break("short"))
+        self.assertEqual(sm.get_state(), AppState.SHORT_BREAK)
+        self.assertEqual(sm.break_type, "short")
+
+    def test_immediate_break_allowed_from_warning(self) -> None:
+        sm, _, _, _ = make_sm()
+        sm.start_protection()
+        sm.on_break_warning()
+        self.assertTrue(sm.on_immediate_break("long"))
+        self.assertEqual(sm.get_state(), AppState.LONG_BREAK)
+        self.assertEqual(sm.break_type, "long")
+
+    def test_immediate_break_rejected_while_paused(self) -> None:
+        sm, _, _, _ = make_sm()
+        sm.start_protection()
+        sm.pause()
+        self.assertFalse(sm.on_immediate_break())
+        self.assertEqual(sm.get_state(), AppState.PAUSED)
+
     def test_break_completed_only_from_break(self) -> None:
         sm, _, _, _ = make_sm()
         # INACTIVE 不响应
@@ -443,10 +466,47 @@ class TestPauseResume(unittest.TestCase):
         sm, _, _, collector = make_sm()
         sm.start_protection()
         collector.clear()
-        sm.pause(duration_minutes=15)
+        with mock.patch("app.core.state_machine.threading.Timer") as timer_cls:
+            timer = timer_cls.return_value
+            timer.is_alive.return_value = True
+            sm.pause(duration_minutes=15)
+            self.assertEqual(timer_cls.call_args.args[0], 900.0)
+            self.assertTrue(timer.daemon)
+            self.assertEqual(timer.name, "eyerest-auto-resume")
+            timer.start.assert_called_once_with()
+            # 模拟定时器到期：只有仍处于 PAUSED 时才自动恢复。
+            timer_cls.call_args.args[1]()
+            self.assertEqual(sm.get_state(), AppState.ACTIVE)
         events = collector.get_events()
-        self.assertEqual(len(events), 1)
+        self.assertEqual(len(events), 2)
         self.assertEqual(events[0]["duration_minutes"], 15)
+
+    def test_pause_duration_seconds_and_minutes_precedence(self) -> None:
+        sm, _, _, _ = make_sm()
+        sm.start_protection()
+        with mock.patch("app.core.state_machine.threading.Timer") as timer_cls:
+            timer_cls.return_value.is_alive.return_value = True
+            sm.pause(duration_minutes=2, duration_seconds=90)
+            self.assertEqual(timer_cls.call_args.args[0], 120.0)
+            sm.resume()
+            timer_cls.return_value.cancel.assert_called_once_with()
+
+            timer_cls.reset_mock()
+            sm.pause(duration_seconds=12.5)
+            self.assertEqual(timer_cls.call_args.args[0], 12.5)
+            sm.stop_protection()
+            timer_cls.return_value.cancel.assert_called_once_with()
+
+    def test_manual_resume_cancels_auto_resume(self) -> None:
+        sm, timer, _, _ = make_sm()
+        sm.start_protection()
+        with mock.patch("app.core.state_machine.threading.Timer") as timer_cls:
+            timer_cls.return_value.is_alive.return_value = True
+            sm.pause(duration_seconds=30)
+            self.assertTrue(sm.resume())
+            timer_cls.return_value.cancel.assert_called_once_with()
+            self.assertEqual(sm.get_state(), AppState.ACTIVE)
+            self.assertFalse(timer.is_paused())
 
     def test_pause_timer_not_resumed_without_resume(self) -> None:
         sm, timer, _, _ = make_sm()

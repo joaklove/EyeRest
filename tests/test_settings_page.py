@@ -180,6 +180,14 @@ class TestSettingsPage(unittest.TestCase):
         self.assertEqual(self.service.get_setting("short_work_duration"), 1500)
         self.assertTrue(self.service.get_setting("enable_sound"))
 
+    def test_auto_start_registry_changes_only_after_save(self) -> None:
+        """仅勾选开机自启不能立即改注册表，必须点击保存。"""
+        with mock.patch("app.windows.startup.StartupManager.toggle", return_value=True) as toggle:
+            self.page._checkboxes["auto_start"].setChecked(True)
+            toggle.assert_not_called()
+            self.page.save_settings()
+            toggle.assert_called_once_with(True)
+
     def test_save_defer_on_fullscreen_persists(self) -> None:
         """关闭「全屏时延迟提醒」后保存应写入服务/数据库。"""
         self.page._checkboxes["defer_on_fullscreen"].setChecked(False)

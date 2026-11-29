@@ -178,6 +178,19 @@ class TestUsageService(unittest.TestCase):
         reloaded = StatsStore(self._tmpdir / "stats.json")
         self.assertAlmostEqual(reloaded.today()["screen_seconds"], 10.0, places=1)
 
+    def test_direct_screen_recording_does_not_add_timer_delta(self) -> None:
+        """主循环直接记录曝光时，不再叠加同口径 TimerEngine 增量。"""
+        self.service.start_session()
+        for _ in range(10):
+            self.timer.tick()
+        self.service.record_screen_seconds(10.0)
+
+        self.assertAlmostEqual(self.service.get_today_summary()["active_seconds"], 10.0)
+        result = self.service.end_session()
+        self.assertIsNotNone(result)
+        self.assertAlmostEqual(result["active_seconds"], 10.0)
+        self.assertAlmostEqual(self.store.today()["screen_seconds"], 10.0)
+
     def test_end_session_without_active_session(self) -> None:
         """无活跃会话时 end_session 返回 None。"""
         result = self.service.end_session()
@@ -332,6 +345,17 @@ class TestDashboard(unittest.TestCase):
 
         text = self.dashboard._countdown_label.text()
         self.assertEqual(text, "01:05")
+
+    def test_disabled_layers_render_infinite_countdown_safely(self) -> None:
+        self.break_engine.set_remaining(float("inf"))
+        self.break_engine.get_long_remaining_seconds = lambda: float("inf")
+        self.break_engine.get_long_work_duration = lambda: 5400.0
+        self.dashboard.update_display()
+        self.assertEqual(self.dashboard._countdown_label.text(), "--:--")
+        self.assertEqual(self.dashboard._rhythm_rows["short"]["value"].text(), "--:--")
+        self.assertEqual(self.dashboard._rhythm_rows["long"]["value"].text(), "--:--")
+        self.assertEqual(self.dashboard._rhythm_rows["short"]["bar"].value(), 0)
+        self.assertEqual(self.dashboard._rhythm_rows["long"]["bar"].value(), 0)
 
     def test_update_display_progress_bar(self) -> None:
         """进度条随工作时间增加。"""

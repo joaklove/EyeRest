@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPushButton,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -127,6 +128,8 @@ class _AboutPage(QWidget):
         layout.setContentsMargins(40, 40, 40, 40)
         layout.setSpacing(14)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._row_labels: list[tuple[QLabel, str]] = []
+        self._row_values: list[tuple[QLabel, str]] = []
 
         title = QLabel("EyeRest", self)
         title.setStyleSheet(
@@ -135,6 +138,7 @@ class _AboutPage(QWidget):
         layout.addWidget(title)
 
         sub = QLabel(tr("about.tagline"), self)
+        self._tagline = sub
         sub.setStyleSheet(
             f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.H3}px;"
         )
@@ -146,21 +150,24 @@ class _AboutPage(QWidget):
         cl.setContentsMargins(20, 18, 20, 18)
         cl.setSpacing(8)
         cl.addWidget(self._row("about.version", defaults.APP_VERSION))
-        cl.addWidget(self._row("about.principle", tr("about.principle_value")))
-        cl.addWidget(self._row("about.persisted", tr("about.persisted_value")))
+        cl.addWidget(self._row("about.principle", tr("about.principle_value"), "about.principle_value"))
+        cl.addWidget(self._row("about.persisted", tr("about.persisted_value"), "about.persisted_value"))
         layout.addWidget(card)
         layout.addStretch(1)
 
-    def _row(self, key: str, value: str) -> QWidget:
+    def _row(self, key: str, value: str, value_key: str | None = None) -> QWidget:
         row = QWidget(self)
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(12)
         k = QLabel(tr(key), row)
+        self._row_labels.append((k, key))
         k.setStyleSheet(
             f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.BODY}px; min-width: 110px;"
         )
         v = QLabel(value, row)
+        if value_key is not None:
+            self._row_values.append((v, value_key))
         v.setStyleSheet(
             f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.BODY}px; font-weight: {tokens.WEIGHT_MEDIUM};"
         )
@@ -170,14 +177,27 @@ class _AboutPage(QWidget):
         return row
 
 
+    def retranslate_ui(self) -> None:
+        """刷新关于页静态文案。"""
+        self._tagline.setText(tr("about.tagline"))
+        for label, key in self._row_labels:
+            label.setText(tr(key))
+        for label, key in self._row_values:
+            label.setText(tr(key))
+
+
 # ---------------------------------------------------------------------------
 # MainWindow
 # ---------------------------------------------------------------------------
+
 
 class MainWindow(QMainWindow):
     """EyeRest 主窗口（V0.6 侧边栏版）。"""
 
     _REFRESH_INTERVAL_MS = 1000
+
+    #: 用户关闭窗口且设置要求退出时，通知 main 执行统一收尾。
+    exit_requested = Signal()
 
     def __init__(
         self,
@@ -339,6 +359,7 @@ class MainWindow(QMainWindow):
         )
         logo_col.addWidget(logo)
         sub = QLabel(tr("sidebar.tagline"), sidebar)
+        self._sidebar_tagline = sub
         sub.setStyleSheet(
             f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
         )
@@ -421,11 +442,7 @@ class MainWindow(QMainWindow):
                 self._stats_page.refresh()
             except Exception:  # noqa: BLE001
                 logger.exception("刷新统计页失败")
-        if index == 2 and self._settings_page is not None:
-            try:
-                self._settings_page.load_settings()
-            except Exception:  # noqa: BLE001
-                logger.exception("加载设置页失败")
+        # 设置页不在每次进入时重载：否则用户未保存的修改会被旧配置覆盖。
         logger.debug("切换到页面 %d", index)
 
     # ------------------------------------------------------------------
@@ -511,7 +528,7 @@ class MainWindow(QMainWindow):
         logger.info("用户触发立即休息")
         if self._break_engine is not None:
             try:
-                self._break_engine.on_break_start("short")
+                self._break_engine.on_break_start("short", immediate=True)
             except Exception:  # noqa: BLE001
                 logger.exception("触发立即休息失败")
         if hasattr(self, "_status_badge"):
@@ -526,13 +543,17 @@ class MainWindow(QMainWindow):
 
     def _on_pause_30m(self) -> None:
         logger.info("用户触发暂停 30 分钟")
-        if self._state_machine is not None:
+        if self._event_bus is not None:
+            self._event_bus.publish(
+                EventType.APP_PAUSE,
+                {"duration_minutes": 30, "source": "dashboard"},
+            )
+        elif self._state_machine is not None:
             try:
-                self._state_machine.pause(duration_minutes=30)
+                if self._state_machine.pause(duration_minutes=30):
+                    self._flash_status(tr("main.paused_30m"))
             except Exception:  # noqa: BLE001
                 logger.exception("暂停保护失败")
-        if hasattr(self, "_status_badge"):
-            self._flash_status(tr("main.paused_30m"))
 
     def _on_reset(self) -> None:
         logger.info("用户触发重置计时")
@@ -566,11 +587,15 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def retranslate_ui(self) -> None:
         """语言变化时刷新 Sidebar 导航/状态文案与占位页。"""
-        for i, (key, icon, _idx) in enumerate(_NAV_ITEMS):
-            self._nav_buttons[i].setText(f"  {icon}   {tr(key)}")
+        for i, (key, _icon, _idx) in enumerate(_NAV_ITEMS):
+            self._nav_buttons[i].setText(f"  {tr(key)}")
         # 副标题/Logo 不变（Logo 文本来自 APP_NAME）
         for label, key in self._placeholders:
             label.setText(tr(key))
+        if hasattr(self, "_sidebar_tagline"):
+            self._sidebar_tagline.setText(tr("sidebar.tagline"))
+        if self._about_page is not None:
+            self._about_page.retranslate_ui()
         self._refresh_status_badge()
 
     def _on_language_changed(self, lang: str) -> None:
@@ -592,9 +617,22 @@ class MainWindow(QMainWindow):
             event.accept()
             super().closeEvent(event)
         else:
-            logger.info("主窗口最小化到托盘")
-            event.ignore()
-            self.hide()
+            minimize_to_tray = False
+            if self._break_service is not None:
+                try:
+                    minimize_to_tray = bool(
+                        self._break_service.get_setting("minimize_to_tray", True)
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("读取关闭到托盘设置失败")
+            if minimize_to_tray and QSystemTrayIcon.isSystemTrayAvailable():
+                logger.info("主窗口最小化到托盘")
+                event.ignore()
+                self.hide()
+            else:
+                logger.info("用户关闭主窗口，请求退出应用")
+                event.ignore()
+                self.exit_requested.emit()
 
     # ------------------------------------------------------------------
     # 托盘集成

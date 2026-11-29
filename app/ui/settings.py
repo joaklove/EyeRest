@@ -439,8 +439,6 @@ class SettingsPage(QWidget):
         key, label_key = field_def
         check = QCheckBox(tr(label_key), parent)
         check.stateChanged.connect(self._on_value_changed)
-        if key == "auto_start":
-            check.stateChanged.connect(self._on_auto_start_changed)
         if key == "enable_sound":
             # 声音开关变化时立即灰掉/启用声音相关控件
             check.stateChanged.connect(self._on_sound_toggled)
@@ -616,6 +614,9 @@ class SettingsPage(QWidget):
         changed = self._service.save_settings(to_save)
         self._set_modified(False)
         if changed:
+            # 开机自启会修改注册表，必须与其他设置一样在用户点击保存后才执行。
+            if "auto_start" in changed:
+                self._sync_auto_start(bool(changed["auto_start"]))
             self._show_status(tr("settings.saved_feedback"))
             self.settings_changed.emit(changed)
         else:
@@ -678,10 +679,6 @@ class SettingsPage(QWidget):
     def _on_value_changed(self, *_args: Any) -> None:
         """控件值变化 → 标记为已修改。"""
         self._set_modified(True)
-
-    def _on_auto_start_changed(self, state: int) -> None:
-        """开机自启开关实时同步注册表。"""
-        self._sync_auto_start(state == Qt.CheckState.Checked.value)
 
     def _sync_auto_start(self, enabled: bool) -> None:
         from app.windows.startup import StartupManager

@@ -97,6 +97,36 @@ class TestScreenSessionBasics:
 # ScreenSessionEngine：控制接口
 # ---------------------------------------------------------------------------
 class TestScreenSessionControl:
+    def test_pause_freezes_exposure_and_resume_skips_paused_delta(self):
+        clock = FakeClock()
+        eng = ScreenSessionEngine(clock=clock, idle_provider=_Idle(0))
+        clock.advance(5)
+        eng.tick()
+        eng.pause()
+        assert eng.is_paused
+
+        for _ in range(120):
+            clock.advance(1)
+            eng.tick()
+        assert eng.exposure_seconds == pytest.approx(5.0)
+
+        eng.resume()
+        assert not eng.is_paused
+        clock.advance(3)
+        eng.tick()
+        assert eng.exposure_seconds == pytest.approx(8.0)
+
+    def test_reset_session_refreshes_tick_baseline(self):
+        clock = FakeClock()
+        eng = ScreenSessionEngine(clock=clock, idle_provider=_Idle(0))
+        clock.advance(30)
+        eng.reset_session("manual")
+        eng.tick()
+        assert eng.exposure_seconds == pytest.approx(0.0)
+        clock.advance(2)
+        eng.tick()
+        assert eng.exposure_seconds == pytest.approx(2.0)
+
     def test_reset_session(self):
         clock = FakeClock()
         eng = ScreenSessionEngine(clock=clock, idle_provider=_Idle(0))

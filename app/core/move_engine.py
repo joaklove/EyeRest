@@ -97,6 +97,7 @@ class MoveEngine:
         self._cue_active = False
         #: 上次发 Cue 时的 clock 时间（用于重复提醒节奏）
         self._last_cue_at = 0.0
+        self._paused = False
 
     # ------------------------------------------------------------------
     # 属性
@@ -121,7 +122,7 @@ class MoveEngine:
     # ------------------------------------------------------------------
     def tick(self) -> None:
         """每秒调用一次：累计暴露时间并按需发布活动提醒。"""
-        if not self._enabled or self._session is None:
+        if not self._enabled or self._session is None or self._paused:
             return
 
         with self._lock:
@@ -205,6 +206,20 @@ class MoveEngine:
                     self._last_exposure = float(self._session.exposure_seconds)
                 except Exception:  # noqa: BLE001
                     self._last_exposure = 0.0
+
+    def pause(self) -> None:
+        """暂停活动提醒计时与重复提示。"""
+        with self._lock:
+            self._paused = True
+
+    def resume(self) -> None:
+        """恢复活动提醒；重复提示的墙钟间隔从恢复时重新计算。"""
+        with self._lock:
+            if not self._paused:
+                return
+            self._paused = False
+            if self._cue_active:
+                self._last_cue_at = self._clock.now()
 
     def update_settings(
         self,

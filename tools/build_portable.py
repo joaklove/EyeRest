@@ -65,7 +65,7 @@ def log(msg: str) -> None:
 
 
 def die(msg: str) -> None:
-    print(f"[build] ✗ {msg}", file=sys.stderr, flush=True)
+    print(f"[build] ERROR: {msg}", file=sys.stderr, flush=True)
     raise SystemExit(1)
 
 
@@ -280,7 +280,7 @@ def verify_final(bk: Path, c_before: dict[str, str]) -> None:
             # logs/ 与 stats.json 是**运行时**文件：只要机器上还有另一个实例在跑，
             # 它们就一直在变（每 30s 落一次统计）。构建本身不碰它们（只读快照）。
             # 最可能的来源：有人以**开发模式**启动了应用 —— 非 frozen 会落 %APPDATA%。
-            log(f"⚠ C 盘有变化，但仅限运行时文件：{sorted(changed)}")
+            log(f"警告：C 盘有变化，但仅限运行时文件：{sorted(changed)}")
             log("  这不像是本次构建写的。多半是另一个实例在跑，排查：")
             log(r'    tail -3 "%APPDATA%\EyeRest\logs\eyerest.log"    # 若时间戳是刚才 → 确有实例')
             log("  处置：关掉它以改回便携版 dist/EyeRest/EyeRest-Portable.bat（不再写 C 盘）")

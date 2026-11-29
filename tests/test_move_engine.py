@@ -152,6 +152,31 @@ class TestMoveEngine:
         _run(session, move, clock, 30)
         assert cues == []
 
+    def test_pause_freezes_progress_and_repeat_timer(self):
+        clock = FakeClock()
+        bus = EventBus()
+        cues = []
+        bus.subscribe(EventType.MOVE_CUE, lambda d: cues.append(d))
+        session, move = _make(clock, bus=bus, interval=30)
+        _run(session, move, clock, 30)
+        assert len(cues) == 1
+        remaining = move.get_remaining_seconds()
+
+        session.pause()
+        move.pause()
+        _run(session, move, clock, 120)
+        assert move.get_remaining_seconds() == remaining
+        assert len(cues) == 1
+
+        move.resume()
+        session.resume()
+        move.tick()
+        assert len(cues) == 1  # 恢复时不因暂停时长立即重复提示
+        _run(session, move, clock, 59)
+        assert len(cues) == 1
+        _run(session, move, clock, 1)
+        assert len(cues) == 2
+
     def test_update_settings(self):
         clock = FakeClock()
         session, move = _make(clock, interval=2700, duration=180)

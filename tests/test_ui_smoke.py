@@ -15,7 +15,7 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import mkdtemp
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -196,6 +196,65 @@ class TestMainWindowSidebar(unittest.TestCase):
         self.window._switch_page(3)
         QApplication.processEvents()
         self.assertEqual(self.window._stack.currentIndex(), 3)
+
+    def test_settings_edits_survive_page_navigation(self) -> None:
+        self.window._switch_page(2)
+        spin = self.window._settings_page._spinboxes["short_work_duration"]
+        spin.setValue(33)
+        self.window._switch_page(0)
+        self.window._switch_page(2)
+        self.assertEqual(spin.value(), 33)
+        self.assertTrue(self.window._settings_page.is_modified())
+        self.assertEqual(
+            self.window._break_service.get_setting("short_work_duration"),
+            defaults.SHORT_WORK_DURATION,
+        )
+
+    def test_dashboard_immediate_break_uses_explicit_path(self) -> None:
+        self.window._on_quick_break()
+        self.window._break_engine.on_break_start.assert_called_once_with(
+            "short", immediate=True
+        )
+
+    def test_close_to_tray_requires_setting_and_available_tray(self) -> None:
+        exits: list[bool] = []
+        self.window.exit_requested.connect(lambda: exits.append(True))
+        self.window._break_service.set_setting("minimize_to_tray", True)
+        with patch("app.ui.main_window.QSystemTrayIcon.isSystemTrayAvailable", return_value=True):
+            self.window.close()
+        self.assertEqual(exits, [])
+        self.assertFalse(self.window.isVisible())
+
+        self.window.show()
+        self.window._break_service.set_setting("minimize_to_tray", False)
+        self.window.close()
+        self.assertEqual(exits, [True])
+        self.assertTrue(self.window.isVisible())
+
+    def test_close_requests_exit_when_tray_unavailable(self) -> None:
+        exits: list[bool] = []
+        self.window.exit_requested.connect(lambda: exits.append(True))
+        self.window._break_service.set_setting("minimize_to_tray", True)
+        with patch("app.ui.main_window.QSystemTrayIcon.isSystemTrayAvailable", return_value=False):
+            self.window.close()
+        self.assertEqual(exits, [True])
+
+    def test_english_navigation_does_not_expose_asset_keys(self) -> None:
+        from app.i18n import set_language, tr
+
+        set_language("en")
+        try:
+            self.window.retranslate_ui()
+            texts = [button.text().strip() for button in self.window._nav_buttons]
+            expected = [
+                tr(key)
+                for key in ("nav.dashboard", "nav.settings", "nav.statistics", "nav.about")
+            ]
+            self.assertEqual(texts, expected)
+            self.assertFalse(any("nav_" in text or text.startswith("nav.") for text in texts))
+            self.assertEqual(self.window._about_page._tagline.text(), tr("about.tagline"))
+        finally:
+            set_language("zh")
 
 
 class TestDashboardV06(unittest.TestCase):

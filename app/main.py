@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -22,7 +23,7 @@ if __package__ in (None, ""):
     if str(_project_root) not in sys.path:
         sys.path.insert(0, str(_project_root))
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import QObject, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.config import defaults  # noqa: E402
@@ -36,6 +37,7 @@ from app.core.screen_session import ScreenSessionEngine  # noqa: E402
 from app.core.state_machine import StateMachine  # noqa: E402
 from app.core.timer_engine import TimerEngine  # noqa: E402
 from app.services.break_service import BreakService  # noqa: E402
+from app.services.notification_service import NotificationService  # noqa: E402
 from app.services.sound_service import SoundService  # noqa: E402
 from app.services.statistics_service import StatisticsService  # noqa: E402
 from app.services.stats_store import get_stats_store  # noqa: E402
@@ -53,6 +55,12 @@ from app.windows.power_monitor import PowerMonitor  # noqa: E402
 from app.windows.session_monitor import SessionMonitor  # noqa: E402
 
 logger = get_logger(__name__)
+
+
+class _StateBridge(QObject):
+    """把状态机（可能来自定时器线程）的暂停变化投递到 Qt 主线程。"""
+
+    pause_changed = Signal(bool)
 
 
 def main() -> int:
@@ -212,6 +220,8 @@ def main() -> int:
             "WARNING_DURATION": settings["warning_duration"],
             "POSTPONE_DURATION": settings["postpone_duration"],
             "MAX_POSTPONE": settings["max_postpone"],
+            "LOOK_AWAY_ENABLED": settings["look_away_enabled"],
+            "DEEP_BREAK_ENABLED": settings["deep_break_enabled"],
         },
         fullscreen_provider=fullscreen_detector.is_fullscreen,
         defer_on_fullscreen=settings["defer_on_fullscreen"],
@@ -229,8 +239,11 @@ def main() -> int:
     editing_position = {"active": False}
 
     def _on_tick() -> None:
-        # 位置编辑模式下暂停四层节奏，避免拖动中的角色被下一次 Cue 覆盖
+        # 位置编辑与用户暂停期间冻结全部节奏；屏幕会话本身也会校准恢复基准，
+        # 因此数小时的暂停不会在恢复时被补算成用眼时间。
         if editing_position["active"]:
+            return
+        if state_machine.get_state().name == "PAUSED":
             return
         try:
             screen_session.tick()
@@ -316,7 +329,6 @@ def main() -> int:
     logger.info("StatisticsService 已初始化")
 
     usage_service = UsageService(
-        timer_engine=timer_engine,
         break_engine=break_engine,
         store=stats_store,
     )
@@ -422,6 +434,66 @@ def main() -> int:
         settings["cue_pos_monitor"],
     )
 
+    # 用户暂停可能来自托盘、Dashboard 或自动恢复定时器线程。所有 Qt 操作
+    # 统一经信号桥回到主线程，避免在 threading.Timer 回调里直接修改窗口。
+    state_bridge = _StateBridge(app)
+
+    def _apply_pause_state(paused: bool) -> None:
+        if paused:
+            screen_session.pause()
+            move_engine.pause()
+            visual_cue.hide_cue()
+            warning_popup.hide_warning()
+        elif not editing_position["active"]:
+            screen_session.resume()
+            move_engine.resume()
+
+    def _on_state_machine_changed(data: object) -> None:
+        if not isinstance(data, dict):
+            return
+        old_state = str(data.get("old_state", ""))
+        new_state = str(data.get("new_state", ""))
+        if new_state == "PAUSED":
+            state_bridge.pause_changed.emit(True)
+        elif old_state == "PAUSED":
+            state_bridge.pause_changed.emit(False)
+
+    state_bridge.pause_changed.connect(_apply_pause_state)
+    event_bus.subscribe(EventType.STATE_CHANGED, _on_state_machine_changed)
+
+    def _on_app_pause(data: object) -> None:
+        # TimerEngine.pause() 也会发布 APP_PAUSE；那只是状态机暂停计时器后的
+        # 内部回声，不能再次触发暂停或形成递归。
+        payload = data if isinstance(data, dict) else {}
+        if payload.get("source") == "timer_engine":
+            return
+        if state_machine.get_state().name == "PAUSED":
+            return
+        if break_engine.is_break_in_progress():
+            event_bus.publish(EventType.APP_RESUME, {"source": "pause_rejected"})
+            window.notify(tr("main.pause_rejected"))
+            return
+        if payload.get("duration") == "today":
+            now = datetime.now()
+            midnight = datetime.combine(now.date() + timedelta(days=1), time.min)
+            state_machine.pause(duration_seconds=max(1.0, (midnight - now).total_seconds()))
+            return
+        duration_minutes = payload.get("duration_minutes")
+        paused = state_machine.pause(duration_minutes=duration_minutes)
+        if not paused:
+            event_bus.publish(EventType.APP_RESUME, {"source": "pause_rejected"})
+            window.notify(tr("main.pause_rejected"))
+
+    def _on_app_resume(data: object) -> None:
+        payload = data if isinstance(data, dict) else {}
+        if payload.get("source") == "timer_engine":
+            return
+        state_machine.resume()
+
+    event_bus.subscribe(EventType.APP_PAUSE, _on_app_pause)
+    event_bus.subscribe(EventType.APP_RESUME, _on_app_resume)
+    notifications = NotificationService(tray_icon=tray, event_bus=event_bus)
+
     def _on_cue_position_changed(x: int, y: int, monitor: int) -> None:
         """用户拖动提示后保存位置（下次启动恢复）。"""
         try:
@@ -460,6 +532,10 @@ def main() -> int:
 
     def _on_move_cue(data: object) -> None:
         if not isinstance(data, dict):
+            return
+        # 不覆盖正在进行的远眺，否则远眺 Cue 被替换后不会发出完成信号，
+        # BreakEngine 会永久停留在 _break_in_progress。
+        if visual_cue.is_cue_visible():
             return
         _record("move")
         visual_cue.show_cue(kind="move", duration=8.0)
@@ -506,15 +582,25 @@ def main() -> int:
 
     def _on_editor_closed() -> None:
         editing_position["active"] = False
+        if state_machine.get_state().name != "PAUSED":
+            screen_session.resume()
+            move_engine.resume()
         logger.info("位置编辑结束，护眼节奏已恢复")
 
     position_editor.position_saved.connect(_on_position_saved)
     position_editor.editor_closed.connect(_on_editor_closed)
 
     def _open_position_editor() -> None:
-        """打开位置编辑器：先暂停护眼节奏，避免编辑过程中被 Cue 覆盖。"""
+        """打开位置编辑器：冻结暴露计时并结束当前提示，避免关闭后卡在休息态。"""
         editing_position["active"] = True
+        # 若正在远眺，优先顺延本次休息；达到延迟上限时则明确跳过。
+        # 不调用 hide_cue 后放任 _break_in_progress 为真。
+        if break_engine.is_break_in_progress():
+            if not break_engine.on_postpone():
+                break_engine.on_break_skip()
         visual_cue.hide_cue()
+        screen_session.pause()
+        move_engine.pause()
         latest = break_service.get_all_settings()
         position_editor.open_editor(
             skin=str(latest.get("cue_skin") or "minimal"),
@@ -536,10 +622,7 @@ def main() -> int:
         )
         logger.info("提示位置已切换为预设: %s", value)
 
-    # 跟踪延迟次数（由 BreakEngine 维护，UI 仅显示）
-    current_postpone_count: list[int] = [0]
-
-    # 连接休息窗口信号到 BreakEngine
+    # BreakEngine 是延迟次数的唯一真源，UI 只读取展示。
     def _on_break_completed(break_type: str) -> None:
         logger.info("UI 报告休息完成: type=%s", break_type)
         break_engine.on_break_complete()
@@ -552,7 +635,6 @@ def main() -> int:
 
     def _on_break_postponed() -> None:
         logger.info("UI 报告休息延迟")
-        current_postpone_count[0] += 1
         break_engine.on_postpone()
 
     break_window.break_completed.connect(_on_break_completed)
@@ -566,7 +648,6 @@ def main() -> int:
 
     def _on_warning_postponed() -> None:
         logger.info("UI 报告警告阶段延迟")
-        current_postpone_count[0] += 1
         break_engine.on_postpone()
 
     warning_popup.warning_accepted.connect(_on_warning_accepted)
@@ -578,19 +659,18 @@ def main() -> int:
             return
         break_type = str(data.get("break_type", "short"))
         duration = int(data.get("duration", 0)) or None
-        current_postpone_count[0] = 0
-        # 分层开关：远眺 / 深度休息可单独关闭（眨眼与活动由各自引擎控制）
-        if break_type == "long":
-            if not break_service.get_setting("deep_break_enabled", True):
-                return
-        elif not break_service.get_setting("look_away_enabled", True):
-            return
+        latest = break_service.get_all_settings()
         if break_type == "long":
             # 深度休息：全屏休息窗口（离开屏幕休息一下）
             _record("deep_break")
             visual_cue.hide_cue()
-            break_window.configure(break_type, duration)
-            break_window.set_postpone_count(current_postpone_count[0])
+            break_window.configure(
+                break_type,
+                duration,
+                max_postpone=latest["max_postpone"],
+                postpone_duration=latest["postpone_duration"],
+            )
+            break_window.set_postpone_count(break_engine.get_postpone_count())
             break_window.show_break()
             sound.play("deep_break")
         else:
@@ -611,8 +691,18 @@ def main() -> int:
         break_type = str(data.get("break_type", "short"))
         if break_type != "long":
             return  # 远眺不做预告，到点直接给 20 秒视觉提示
-        warning_popup.configure(break_type)
-        warning_popup.show_warning(postpone_count=current_postpone_count[0])
+        latest = break_service.get_all_settings()
+        warning_popup.configure(
+            break_type,
+            duration=latest["warning_duration"],
+            max_postpone=latest["max_postpone"],
+        )
+        warning_popup.show_warning(postpone_count=break_engine.get_postpone_count())
+        if latest["enable_notification"]:
+            notifications.notify_message(
+                tr("break.warning_title"),
+                tr("break.warning_subtitle_long"),
+            )
 
     event_bus.subscribe(EventType.BREAK_TRIGGERED, _on_break_triggered)
     event_bus.subscribe(EventType.BREAK_WARNING, _on_break_warning)
@@ -635,7 +725,8 @@ def main() -> int:
         # 停止系统事件监听
         power_monitor.stop()
         session_monitor.stop()
-        # 停止核心引擎
+        # 停止核心引擎前先取消定时暂停的自动恢复线程
+        state_machine.stop_protection()
         timer_engine.stop()
         activity_monitor.stop_polling()
         # 关闭 UI
@@ -647,6 +738,13 @@ def main() -> int:
         app.quit()
 
     tray.exit_requested.connect(_on_quit_requested)
+    window.exit_requested.connect(_on_quit_requested)
+
+    def _on_break_now_requested() -> None:
+        logger.info("托盘请求立即休息")
+        break_engine.on_break_start("short", immediate=True)
+
+    tray.break_now_requested.connect(_on_break_now_requested)
 
     # 连接设置请求信号（可选，主窗口已有 show_settings 方法时直接调用）
     def _on_settings_requested() -> None:

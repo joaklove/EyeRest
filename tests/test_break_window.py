@@ -25,7 +25,7 @@ from app.config import defaults  # noqa: E402
 from app.core.break_engine import BreakEngine  # noqa: E402
 from app.core.clock import FakeClock  # noqa: E402
 from app.core.event_bus import EventBus, EventType  # noqa: E402
-from app.i18n import get_language, set_language  # noqa: E402
+from app.i18n import get_language, set_language, tr  # noqa: E402
 from app.ui.break_window import BreakWindow, BreakWarningPopup  # noqa: E402
 
 
@@ -262,6 +262,14 @@ class TestBreakWindow(unittest.TestCase):
         self.window.configure("short", duration=10)
         self.assertEqual(self.window.duration, 10)
 
+    def test_configure_hot_updates_postpone_settings(self) -> None:
+        self.window.configure("long", duration=42, max_postpone=5, postpone_duration=600)
+        self.assertEqual(self.window.duration, 42)
+        self.assertEqual(self.window.remaining, 42)
+        self.assertEqual(self.window.max_postpone, 5)
+        self.assertEqual(self.window.postpone_duration, 600)
+        self.assertEqual(self.window.postpone_button.text(), tr("common.postpone_minutes", minutes=10))
+
     # ------------------------------------------------------------------
     # 长休息
     # ------------------------------------------------------------------
@@ -294,6 +302,13 @@ class TestBreakWarningPopup(unittest.TestCase):
     def test_init(self) -> None:
         self.assertEqual(self.popup.break_type, "short")
         self.assertEqual(self.popup.duration, 3)
+
+    def test_configure_hot_updates_duration_and_postpone_limit(self) -> None:
+        self.popup.configure("long", duration=60, max_postpone=5)
+        self.assertEqual(self.popup.break_type, "long")
+        self.assertEqual(self.popup.duration, 60)
+        self.assertEqual(self.popup.remaining, 60)
+        self.assertEqual(self.popup.max_postpone, 5)
 
     def test_show_starts_timer(self) -> None:
         self.popup.show_warning()

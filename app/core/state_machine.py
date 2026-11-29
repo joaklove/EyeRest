@@ -151,6 +151,8 @@ class StateMachine:
         self._activity_monitor = activity_monitor
         self._history: deque[dict] = deque(maxlen=self.MAX_HISTORY)
         self._break_type: str = "short"  # 当前休息类型
+        self._auto_resume_timer: Optional[threading.Timer] = None
+        self._pause_deadline: Optional[float] = None
 
     # ------------------------------------------------------------------
     # 基础接口
@@ -174,7 +176,13 @@ class StateMachine:
                 return True
             return new_state in _ALLOWED_TRANSITIONS.get(self._state, set())
 
-    def transition_to(self, new_state: AppState, **kwargs: Any) -> bool:
+    def transition_to(
+        self,
+        new_state: AppState,
+        *,
+        allow_direct_break: bool = False,
+        **kwargs: Any,
+    ) -> bool:
         """尝试状态转换，返回是否成功。
 
         转换成功时发布 ``STATE_CHANGED`` 事件（payload 含 old_state / new_state /
@@ -182,6 +190,8 @@ class StateMachine:
 
         Args:
             new_state: 目标状态。
+            allow_direct_break: 仅供用户主动「立即休息」使用的内部例外，
+                允许 ACTIVE 直接进入休息；定时休息仍必须经过 BREAK_WARNING。
             **kwargs: 额外事件数据，通常包含 ``reason`` 转换原因。
 
         Returns:
@@ -189,7 +199,12 @@ class StateMachine:
         """
         with self._lock:
             old_state = self._state
-            if not self.can_transition(new_state):
+            direct_break_allowed = (
+                allow_direct_break
+                and old_state == AppState.ACTIVE
+                and new_state in (AppState.SHORT_BREAK, AppState.LONG_BREAK)
+            )
+            if not self.can_transition(new_state) and not direct_break_allowed:
                 logger.warning(
                     "非法状态转换: %s -> %s", old_state.name, new_state.name
                 )
@@ -256,6 +271,7 @@ class StateMachine:
             转换是否成功。
         """
         with self._lock:
+            self._cancel_auto_resume()
             self._pause_timer()
             return self.transition_to(AppState.INACTIVE, reason="stop_protection")
 
@@ -362,6 +378,29 @@ class StateMachine:
                 new_state, reason="break_triggered", break_type=normalized_type
             )
 
+    def on_immediate_break(self, break_type: str = "short") -> bool:
+        """用户主动立即休息：ACTIVE / BREAK_WARNING → 对应休息状态。
+
+        与 :meth:`on_break_triggered` 分开，是因为定时休息必须经过警告，
+        而托盘 / Dashboard 的「立即休息」允许从 ACTIVE 直接开始。
+        """
+        with self._lock:
+            if self._state not in (AppState.ACTIVE, AppState.BREAK_WARNING):
+                return False
+            normalized_type = "long" if break_type == "long" else "short"
+            new_state = (
+                AppState.LONG_BREAK
+                if normalized_type == "long"
+                else AppState.SHORT_BREAK
+            )
+            self._break_type = normalized_type
+            return self.transition_to(
+                new_state,
+                allow_direct_break=True,
+                reason="immediate_break",
+                break_type=normalized_type,
+            )
+
     def on_break_completed(self) -> bool:
         """休息完成：SHORT_BREAK / LONG_BREAK → ACTIVE（重置 active_time）。
 
@@ -399,14 +438,23 @@ class StateMachine:
     # ------------------------------------------------------------------
     # 暂停 / 恢复
     # ------------------------------------------------------------------
-    def pause(self, duration_minutes: Optional[int] = None) -> bool:
+    def pause(
+        self,
+        duration_minutes: Optional[int] = None,
+        *,
+        duration_seconds: Optional[float] = None,
+    ) -> bool:
         """暂停保护：ACTIVE / IDLE / BREAK_WARNING → PAUSED。
 
         休息中不可暂停（SHORT_BREAK / LONG_BREAK 被拒绝），符合
-        PRD「休息中不暂停」的规则。
+        PRD「休息中不暂停」的规则。指定时长时会创建自动恢复定时器；
+        未指定时长时保持暂停，直到用户手动恢复。
 
         Args:
-            duration_minutes: 可选的暂停时长（分钟），仅记录到事件 payload。
+            duration_minutes: 可选的暂停时长（分钟）。
+            duration_seconds: 可选的暂停时长（秒）；与 ``duration_minutes``
+                同时提供时优先使用 ``duration_minutes``。用于「暂停今天」
+                等需要精确到本地午夜的场景。
 
         Returns:
             转换是否成功。
@@ -418,26 +466,56 @@ class StateMachine:
                 AppState.BREAK_WARNING,
             ):
                 return False
+            if duration_minutes is not None:
+                delay = max(0.0, float(duration_minutes) * 60.0)
+            elif duration_seconds is not None:
+                delay = max(0.0, float(duration_seconds))
+            else:
+                delay = 0.0
             result = self.transition_to(
-                AppState.PAUSED, reason="pause", duration_minutes=duration_minutes
+                AppState.PAUSED,
+                reason="pause",
+                duration_minutes=duration_minutes,
+                duration_seconds=delay if delay > 0 else None,
             )
             if result:
                 self._pause_timer()
+                self._cancel_auto_resume()
+                if delay > 0:
+                    self._pause_deadline = time.monotonic() + delay
+                    timer = threading.Timer(delay, self._resume_after_pause)
+                    timer.daemon = True
+                    timer.name = "eyerest-auto-resume"
+                    self._auto_resume_timer = timer
+                    timer.start()
             return result
 
     def resume(self) -> bool:
-        """恢复保护：PAUSED → ACTIVE。
-
-        Returns:
-            转换是否成功。
-        """
+        """恢复保护：PAUSED → ACTIVE，并取消尚未到期的自动恢复。"""
         with self._lock:
             if self._state != AppState.PAUSED:
                 return False
+            self._cancel_auto_resume()
             result = self.transition_to(AppState.ACTIVE, reason="resume")
             if result:
                 self._resume_timer()
             return result
+
+    def _resume_after_pause(self) -> None:
+        """自动恢复定时器回调（到期后仍处于 PAUSED 才恢复）。"""
+        with self._lock:
+            self._auto_resume_timer = None
+            self._pause_deadline = None
+            if self._state == AppState.PAUSED:
+                self.resume()
+
+    def _cancel_auto_resume(self) -> None:
+        """取消自动恢复定时器（调用方需持锁）。"""
+        timer = self._auto_resume_timer
+        self._auto_resume_timer = None
+        self._pause_deadline = None
+        if timer is not None and timer.is_alive():
+            timer.cancel()
 
     # ------------------------------------------------------------------
     # 系统事件

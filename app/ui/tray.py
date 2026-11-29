@@ -95,6 +95,8 @@ class TrayIcon(QObject):
     exit_requested = Signal()
     # 打开设置页请求信号
     settings_requested = Signal()
+    # 立即休息请求（由 main 调用 BreakEngine，避免绕过状态与调度）
+    break_now_requested = Signal()
 
     def __init__(self, main_window, event_bus: EventBus | None = None) -> None:
         super().__init__()
@@ -154,6 +156,11 @@ class TrayIcon(QObject):
         self._tray.activated.connect(self._on_tray_activated)
 
         logger.debug("系统托盘初始化完成")
+
+    @property
+    def is_available(self) -> bool:
+        """系统托盘是否已成功创建。"""
+        return self._tray is not None and QSystemTrayIcon.isSystemTrayAvailable()
 
     def show_tray(self) -> None:
         """显示托盘图标。"""
@@ -328,10 +335,9 @@ class TrayIcon(QObject):
         self._show_main_window()
 
     def _on_break_now(self) -> None:
-        """立即休息：发布 BreakTriggered 事件。"""
+        """立即休息：交给 main 调用 BreakEngine 的统一入口。"""
         logger.info("托盘菜单: 立即休息")
-        if self._event_bus is not None:
-            self._event_bus.publish(EventType.BREAK_TRIGGERED, {"duration": "short"})
+        self.break_now_requested.emit()
 
     def _on_toggle_pause_30m(self) -> None:
         """暂停 30 分钟 / 恢复。"""
@@ -344,7 +350,6 @@ class TrayIcon(QObject):
                 self._event_bus.publish(
                     EventType.APP_PAUSE, {"duration_minutes": 30}
                 )
-            self._set_paused(True, status_text=tr("tray.paused_30m"))
 
     def _on_pause_2h(self) -> None:
         """暂停 2 小时。"""
@@ -353,14 +358,12 @@ class TrayIcon(QObject):
             self._event_bus.publish(
                 EventType.APP_PAUSE, {"duration_minutes": 120}
             )
-        self._set_paused(True, status_text=tr("tray.paused_2h"))
 
     def _on_game_mode(self) -> None:
         """游戏/会议模式：暂停提醒，直到用户手动恢复。"""
         logger.info("托盘菜单: 游戏/会议模式")
         if self._event_bus is not None:
             self._event_bus.publish(EventType.APP_PAUSE, {"duration_minutes": None})
-        self._set_paused(True, status_text=tr("tray.game_mode_active"))
 
     def _on_pause_today(self) -> None:
         """暂停今天。"""
@@ -369,7 +372,6 @@ class TrayIcon(QObject):
             self._event_bus.publish(
                 EventType.APP_PAUSE, {"duration": "today"}
             )
-        self._set_paused(True, status_text=tr("tray.paused_today"))
 
     def _on_settings(self) -> None:
         """打开设置页：优先调用主窗口方法，否则发信号。"""

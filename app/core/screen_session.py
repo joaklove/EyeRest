@@ -189,6 +189,7 @@ class ScreenSessionEngine:
         self._fullscreen = False
         self._locked = False
         self._ended_reason: Optional[str] = None
+        self._paused = False
 
     # ------------------------------------------------------------------
     # 属性
@@ -223,6 +224,10 @@ class ScreenSessionEngine:
             now = self._clock.now()
             delta = max(0.0, now - self._last_tick_at)
             self._last_tick_at = now
+
+            # 用户暂停期间冻结暴露计时；恢复时重新校准基准，避免把暂停时长补算进去。
+            if self._paused:
+                return
 
             previous = self._state
 
@@ -376,6 +381,31 @@ class ScreenSessionEngine:
             self._end_session(reason, publish_natural_rest=False)
             self._start_new_session()
             self._state = ScreenSessionState.ON
+            self._last_tick_at = self._clock.now()
+
+    def pause(self) -> None:
+        """暂停屏幕暴露累计（不改变当前 ON/AWAY/OFF 状态）。"""
+        with self._lock:
+            if self._paused:
+                return
+            self._paused = True
+            self._last_tick_at = self._clock.now()
+            logger.info("屏幕暴露计时已暂停")
+
+    def resume(self) -> None:
+        """恢复屏幕暴露累计，并丢弃暂停期间的时间差。"""
+        with self._lock:
+            if not self._paused:
+                return
+            self._paused = False
+            self._last_tick_at = self._clock.now()
+            logger.info("屏幕暴露计时已恢复")
+
+    @property
+    def is_paused(self) -> bool:
+        """是否处于用户暂停状态。"""
+        with self._lock:
+            return self._paused
 
     # ------------------------------------------------------------------
     # 系统事件

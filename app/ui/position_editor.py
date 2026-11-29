@@ -60,6 +60,7 @@ class PositionEditor(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._saved = False
+        self._close_notified = False
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -144,7 +145,10 @@ class PositionEditor(QWidget):
                 上次保存的位置开始，否则从默认位置（主屏底部中央）开始。
             pos_x / pos_y / monitor: 上次保存的自定义坐标。
         """
-        union = QGuiApplication.primaryScreen().virtualGeometry()
+        self._saved = False
+        self._close_notified = False
+        screens = QGuiApplication.screens()
+        union = screens[0].virtualGeometry() if screens else self.geometry()
         self.setGeometry(union)
 
         # （重）建预览：普通子控件，无任何窗口属性转换
@@ -200,7 +204,9 @@ class PositionEditor(QWidget):
         if self._preview is not None:
             self._preview.hide()
         self.hide()
-        self.editor_closed.emit()
+        if not self._close_notified:
+            self._close_notified = True
+            self.editor_closed.emit()
 
     # ------------------------------------------------------------------
     # 事件
@@ -212,6 +218,11 @@ class PositionEditor(QWidget):
         painter = QPainter(self)
         painter.fillRect(self.rect(), tokens.to_qcolor(tokens.OVERLAY_SCRIM_RGBA))
         super().paintEvent(event)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        """Alt+F4 / 系统关闭也走统一收尾，避免主程序永久停在编辑模式。"""
+        self.close_editor()
+        event.ignore()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt 命名)
         """Esc 取消编辑，Enter 保存位置。"""

@@ -43,7 +43,7 @@ from PySide6.QtCore import (
     QPropertyAnimation,
     QPoint,
 )
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QCursor
 from PySide6.QtWidgets import (
     QWidget,
     QLabel,
@@ -325,6 +325,9 @@ class VisualCuePopup(QWidget):
         else:
             self._countdown_timer.stop()
             effective = duration
+        # 倒计时提示必须按真实休息时长结束；明显强度只放大非倒计时提示，
+        # 否则 20 秒远眺会显示 27 秒，进度条归零后仍停留 7 秒。
+        duration_scale = 1.0 if self._countdown_total > 0 else duration_scale
         self._hide_timer.start(max(500, int(effective * duration_scale * 1000)))
         logger.debug(
             "视觉提示已显示: kind=%s skin=%s intensity=%s duration=%.1fs",
@@ -355,13 +358,17 @@ class VisualCuePopup(QWidget):
         screens = QGuiApplication.screens()
         if not screens:
             return
-        screen = screens[min(self._pos_monitor, len(screens) - 1)]
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is None:
+            screen = screens[0]
         geo = screen.geometry()
         margin = defaults.CUE_EDGE_MARGIN
 
         mode = getattr(self, "_pos_mode", "default")
         if mode == "custom" and self._pos_x is not None and self._pos_y is not None:
             # 自定义坐标是相对所选显示器的局部坐标
+            selected = screens[min(self._pos_monitor, len(screens) - 1)]
+            geo = selected.geometry()
             origin = geo.topLeft()
             pos = QPoint(origin.x() + self._pos_x, origin.y() + self._pos_y)
         elif mode == "bottom_left":
@@ -373,12 +380,11 @@ class VisualCuePopup(QWidget):
         elif mode == "top_right":
             pos = QPoint(geo.right() - self.width() - margin, geo.top() + margin)
         else:
-            # 默认：主屏幕底部居中（任务栏上方）
-            primary = QGuiApplication.primaryScreen()
-            pgeo = primary.availableGeometry() if primary else geo
+            # 默认位置：跟随光标所在屏幕；无光标屏幕时回退主屏。
+            available = screen.availableGeometry()
             pos = QPoint(
-                pgeo.center().x() - self.width() // 2,
-                pgeo.bottom() - self.height() - margin,
+                available.center().x() - self.width() // 2,
+                available.bottom() - self.height() - margin,
             )
 
         self.move(self._clamp(self._to_parent(pos)))
@@ -490,7 +496,11 @@ class VisualCuePopup(QWidget):
 
     def _save_position(self) -> None:
         """把当前位置换算为相对显示器的局部坐标并通知上层保存。"""
-        x, y, monitor = self._compute_position()
+        x, y, monitor = self.current_position()
+        self._pos_mode = "custom"
+        self._pos_x = x
+        self._pos_y = y
+        self._pos_monitor = monitor
         self.cue_position_changed.emit(x, y, monitor)
 
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)

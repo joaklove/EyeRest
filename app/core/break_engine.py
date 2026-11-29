@@ -104,6 +104,12 @@ class BreakEngine:
             cfg.get("POSTPONE_DURATION", defaults.POSTPONE_DURATION)
         )
         self._max_postpone = int(cfg.get("MAX_POSTPONE", defaults.MAX_POSTPONE))
+        self._look_away_enabled = bool(
+            cfg.get("LOOK_AWAY_ENABLED", cfg.get("look_away_enabled", True))
+        )
+        self._deep_break_enabled = bool(
+            cfg.get("DEEP_BREAK_ENABLED", cfg.get("deep_break_enabled", True))
+        )
 
         # 可变状态
         self._lock = threading.RLock()
@@ -151,6 +157,10 @@ class BreakEngine:
                 self._postpone_duration = float(settings["postpone_duration"])
             if "max_postpone" in settings:
                 self._max_postpone = int(settings["max_postpone"])
+            if "look_away_enabled" in settings:
+                self._look_away_enabled = bool(settings["look_away_enabled"])
+            if "deep_break_enabled" in settings:
+                self._deep_break_enabled = bool(settings["deep_break_enabled"])
             if "defer_on_fullscreen" in settings:
                 self._defer_on_fullscreen = bool(settings["defer_on_fullscreen"])
         logger.info("BreakEngine 配置已热更新: %s", {k: settings[k] for k in settings})
@@ -268,6 +278,8 @@ class BreakEngine:
         except Exception:  # noqa: BLE001
             return 0.0
         with self._lock:
+            if not self._deep_break_enabled:
+                return float("inf")
             return self._deep_remaining_locked(elapsed)
 
     #: 语义化别名：深度休息剩余秒数
@@ -341,14 +353,16 @@ class BreakEngine:
         with self._lock:
             self._on_warning_locked()
 
-    def on_break_start(self, break_type: str = "short") -> None:
+    def on_break_start(self, break_type: str = "short", *, immediate: bool = False) -> None:
         """开始休息（发布 BREAK_TRIGGERED 事件并驱动状态机）。
 
         Args:
             break_type: 休息类型 ``short`` / ``long``，为 None 或其他值时自动推导。
+            immediate: True 表示用户主动立即休息，允许从 ACTIVE 直接进入休息；
+                定时休息仍必须经过 BREAK_WARNING。
         """
         with self._lock:
-            self._on_break_start_locked(break_type)
+            self._on_break_start_locked(break_type, immediate=immediate)
 
     def on_break_complete(self) -> None:
         """休息完成：重置 active_time、计数归零、发布 BREAK_COMPLETED。"""
@@ -373,14 +387,18 @@ class BreakEngine:
                 return False
             self._postpone_count += 1
             self._postpone_offset += self._postpone_duration
-            # 重置警告状态，延迟期间重新累积到新的警告阈值
+            # 警告阶段与休息阶段都允许延迟：清除“进行中”标记并回到 ACTIVE，
+            # 但不重置屏幕暴露，也不计入已完成/跳过次数。这样下次触发时间
+            # 恰好从当前暴露进度顺延 POSTPONE_DURATION 秒。
             self._warning_triggered = False
+            self._break_in_progress = False
             logger.info(
                 "休息已延迟 %d 次，本次延迟 %.0fs，偏移总计 %.0fs",
                 self._postpone_count,
                 self._postpone_duration,
                 self._postpone_offset,
             )
+        self._safe_state_call("on_break_skipped")
         return True
 
     # ------------------------------------------------------------------
@@ -465,21 +483,27 @@ class BreakEngine:
 
     def _get_due_break_locked(self, elapsed: float) -> Optional[str]:
         """当前到期的休息类型；两者同时到期时深度休息优先。"""
-        if self._deep_remaining_locked(elapsed) <= 0:
+        if self._deep_break_enabled and self._deep_remaining_locked(elapsed) <= 0:
             return "long"
-        if self._short_remaining_locked(elapsed) <= 0:
+        if self._look_away_enabled and self._short_remaining_locked(elapsed) <= 0:
             return "short"
         return None
 
     def _next_remaining_locked(self, elapsed: float) -> float:
-        """距离下一次任意休息的剩余秒数。"""
-        return min(
-            self._short_remaining_locked(elapsed),
-            self._deep_remaining_locked(elapsed),
-        )
+        """距离下一次已启用休息的剩余秒数；全部关闭时返回无穷大。"""
+        remaining = []
+        if self._deep_break_enabled:
+            remaining.append(self._deep_remaining_locked(elapsed))
+        if self._look_away_enabled:
+            remaining.append(self._short_remaining_locked(elapsed))
+        return min(remaining) if remaining else float("inf")
 
     def _get_next_break_type_locked(self, elapsed: float) -> str:
-        """下一次将触发的休息类型（先到者）。"""
+        """下一次将触发的已启用休息类型（先到者）。"""
+        if not self._deep_break_enabled:
+            return "short" if self._look_away_enabled else "short"
+        if not self._look_away_enabled:
+            return "long"
         return (
             "long"
             if self._deep_remaining_locked(elapsed) <= self._short_remaining_locked(elapsed)
@@ -524,14 +548,23 @@ class BreakEngine:
             },
         )
 
-    def _on_break_start_locked(self, break_type: Optional[str] = None) -> None:
+    def _on_break_start_locked(
+        self, break_type: Optional[str] = None, *, immediate: bool = False
+    ) -> None:
         """开始休息（内部实现，调用方需持锁）。"""
         if self._break_in_progress:
             return
         if break_type is None:
             break_type = self._get_break_type_locked()
         normalized = "long" if break_type == "long" else "short"
+        if normalized == "long" and not self._deep_break_enabled:
+            logger.info("深度休息已关闭，忽略触发")
+            return
+        if normalized == "short" and not self._look_away_enabled:
+            logger.info("远眺提醒已关闭，忽略触发")
+            return
         self._current_break_type = normalized
+        previous_warning = self._warning_triggered
         self._break_in_progress = True
         self._warning_triggered = False
         duration = (
@@ -540,7 +573,15 @@ class BreakEngine:
             else self._short_break_duration
         )
         logger.info("触发%s休息（时长 %.0fs）", normalized, duration)
-        self._safe_state_call("on_break_triggered", normalized)
+        state_method = "on_immediate_break" if immediate else "on_break_triggered"
+        transitioned = self._safe_state_call(state_method, normalized)
+        if transitioned is False:
+            # 例如暂停状态下点击「立即休息」：状态机拒绝后必须释放锁，
+            # 否则后续所有定时提醒都会被 _break_in_progress 永久阻塞。
+            self._break_in_progress = False
+            self._warning_triggered = previous_warning
+            logger.info("状态机未接受 %s 休息，忽略触发", normalized)
+            return
         self._publish(
             EventType.BREAK_TRIGGERED,
             {
@@ -622,17 +663,18 @@ class BreakEngine:
         except Exception:  # noqa: BLE001
             logger.exception("发布事件失败: %s", event_type.value)
 
-    def _safe_state_call(self, method_name: str, *args: Any) -> None:
-        """安全调用状态机方法（容错）。"""
+    def _safe_state_call(self, method_name: str, *args: Any) -> Any:
+        """安全调用状态机方法（容错），并返回状态机给出的转换结果。"""
         if self._state_machine is None:
-            return
+            return None
         method = getattr(self._state_machine, method_name, None)
         if method is None or not callable(method):
-            return
+            return None
         try:
-            method(*args)
+            return method(*args)
         except Exception:  # noqa: BLE001
             logger.exception("调用状态机方法 %s 失败", method_name)
+            return False
 
     def _safe_timer_reset(self) -> None:
         """安全重置计时源（容错）。

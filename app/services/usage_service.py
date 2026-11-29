@@ -57,6 +57,10 @@ class UsageService:
         self._current_session_id: Optional[int] = None
         self._baseline_active: float = 0.0
         self._session_active: bool = False
+        #: 主程序每秒直接记录屏幕暴露后，以该模式为唯一真源，禁止再叠加
+        #: TimerEngine 的键鼠活跃增量（两者口径不同，叠加会重复计时）。
+        self._direct_recording: bool = False
+        self._session_recorded_seconds: float = 0.0
 
     # ------------------------------------------------------------------
     # 引擎注入
@@ -87,6 +91,8 @@ class UsageService:
 
         self._current_session_id = (self._current_session_id or 0) + 1
         self._baseline_active = self._safe_get_active_seconds()
+        self._direct_recording = False
+        self._session_recorded_seconds = 0.0
         self._session_active = True
         logger.info("使用会话已开始 (id=%s)", self._current_session_id)
         return int(self._current_session_id)
@@ -103,12 +109,20 @@ class UsageService:
         if not self._session_active:
             return None
 
-        delta = max(0.0, self._safe_get_active_seconds() - self._baseline_active)
-        try:
-            self._store.add_screen_seconds(delta)
-            self._store.flush()
-        except Exception:  # noqa: BLE001
-            logger.exception("写入会话时长失败")
+        if self._direct_recording:
+            # 秒数已在 record_screen_seconds() 中写入 Store，这里只汇总会话。
+            delta = self._session_recorded_seconds
+            try:
+                self._store.flush()
+            except Exception:  # noqa: BLE001
+                logger.exception("刷新屏幕暴露统计失败")
+        else:
+            delta = max(0.0, self._safe_get_active_seconds() - self._baseline_active)
+            try:
+                self._store.add_screen_seconds(delta)
+                self._store.flush()
+            except Exception:  # noqa: BLE001
+                logger.exception("写入会话时长失败")
         self._session_active = False
         summary = {
             "session_id": self._current_session_id,
@@ -147,8 +161,8 @@ class UsageService:
             today = {}
 
         stored_active = float(today.get("screen_seconds", 0.0))
-        # 叠加当前会话尚未落盘的实时增量
-        if self._session_active:
+        # 直接记录模式已实时写入 Store；仅旧式 TimerEngine 会话需要叠加增量。
+        if self._session_active and not self._direct_recording:
             stored_active += max(
                 0.0, self._safe_get_active_seconds() - self._baseline_active
             )
@@ -226,6 +240,17 @@ class UsageService:
     def record_screen_seconds(self, seconds: float) -> None:
         """直接累计屏幕暴露时长（供 main 每秒 tick 调用，内部节流落盘）。"""
         try:
-            self._store.add_screen_seconds(seconds)
+            value = float(seconds)
+        except (TypeError, ValueError):
+            logger.warning("忽略无效屏幕暴露时长: %r", seconds)
+            return
+        if value <= 0:
+            return
+        try:
+            self._store.add_screen_seconds(value)
         except Exception:  # noqa: BLE001
             logger.exception("累计屏幕暴露时长失败")
+            return
+        self._direct_recording = True
+        if self._session_active:
+            self._session_recorded_seconds += value

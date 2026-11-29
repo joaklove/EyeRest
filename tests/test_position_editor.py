@@ -18,6 +18,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QPointF, QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QCloseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.ui.position_editor import PositionEditor  # noqa: E402
@@ -151,6 +152,21 @@ class TestPositionEditor(unittest.TestCase):
         self.assertEqual(self.saved_payloads, [])
         self.assertFalse(self.editor.saved)
         self.assertEqual(self.closed_count, 1)
+
+    def test_alt_f4_close_notifies_exactly_once(self) -> None:
+        """Alt+F4 与 Cancel/Save 走同一收尾路径，且不能重复通知。"""
+        self.editor.open_editor()
+        event = QCloseEvent()
+        self.editor.closeEvent(event)
+        self.assertFalse(event.isAccepted())
+        self.assertEqual(self.closed_count, 1)
+        self.assertFalse(self.editor.isVisible())
+
+        self.editor.close_editor()
+        self.assertEqual(self.closed_count, 1)
+        self.editor.open_editor()
+        self.editor.closeEvent(QCloseEvent())
+        self.assertEqual(self.closed_count, 2)
 
     def test_repeated_open_close(self) -> None:
         """重复开关编辑器：预览组件复用且状态正确。"""

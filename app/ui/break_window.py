@@ -18,7 +18,7 @@ import math
 from typing import Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal, QRectF
-from PySide6.QtGui import QFont, QColor, QPainter, QPen, QBrush, QGuiApplication
+from PySide6.QtGui import QFont, QColor, QPainter, QPen, QBrush, QGuiApplication, QCursor
 from PySide6.QtWidgets import (
     QWidget,
     QLabel,
@@ -305,12 +305,20 @@ class BreakWindow(QWidget):
     # ------------------------------------------------------------------
     # 公共接口
     # ------------------------------------------------------------------
-    def configure(self, break_type: str, duration: Optional[int] = None) -> None:
-        """重新配置休息类型与时长（复用窗口实例时调用）。
+    def configure(
+        self,
+        break_type: str,
+        duration: Optional[int] = None,
+        max_postpone: Optional[int] = None,
+        postpone_duration: Optional[int] = None,
+    ) -> None:
+        """重新配置休息类型、时长与延迟策略（复用窗口实例时调用）。
 
         Args:
             break_type: 休息类型 ``short`` / ``long``。
             duration: 倒计时秒数；为 None 时按 break_type 取 defaults 对应值。
+            max_postpone: 最大延迟次数；为 None 时保持当前值。
+            postpone_duration: 单次延迟秒数；为 None 时保持当前值。
         """
         self.break_type = "long" if break_type == "long" else "short"
         if duration is None:
@@ -319,6 +327,10 @@ class BreakWindow(QWidget):
                 if self.break_type == "long"
                 else defaults.SHORT_BREAK_DURATION
             )
+        if max_postpone is not None:
+            self.max_postpone = max(0, int(max_postpone))
+        if postpone_duration is not None:
+            self.postpone_duration = max(60, int(postpone_duration))
         self.duration = max(1, int(duration))
         self.remaining = self.duration
         self._finished = False
@@ -350,6 +362,9 @@ class BreakWindow(QWidget):
         self.progress.set_range(self.duration)
         self.progress.set_value(self.remaining)
         self._update_postpone_hint()
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            self.setGeometry(screen.geometry())
         self.showFullScreen()
         self.raise_()
         self.activateWindow()
@@ -589,16 +604,24 @@ class BreakWarningPopup(QWidget):
         # 固定窗口尺寸并居中
         self.setFixedSize(320, 200)
 
-    def configure(self, break_type: str, duration: Optional[int] = None) -> None:
-        """重新配置休息类型与警告时长（复用实例时调用）。
+    def configure(
+        self,
+        break_type: str,
+        duration: Optional[int] = None,
+        max_postpone: Optional[int] = None,
+    ) -> None:
+        """重新配置休息类型、警告时长与延迟上限。
 
         Args:
             break_type: 休息类型 ``short`` / ``long``。
             duration: 警告倒计时秒数；为 None 时保持当前值。
+            max_postpone: 最大延迟次数；为 None 时保持当前值。
         """
         self.break_type = "long" if break_type == "long" else "short"
         if duration is not None:
             self.duration = max(1, int(duration))
+        if max_postpone is not None:
+            self.max_postpone = max(0, int(max_postpone))
         self.remaining = self.duration
         self._finished = False
         # 重建 UI 以更新标题 / 副标题（含语言切换）
@@ -626,8 +649,8 @@ class BreakWarningPopup(QWidget):
         self._deadline = self._clock.deadline(self.duration)
         self.countdown_label.setText(tr("break.warning_countdown", seconds=self.remaining))
         self._update_postpone_button()
-        # 居中显示
-        screen = QGuiApplication.primaryScreen()
+        # 居中显示到光标所在屏幕，多显示器时跟随用户当前工作位置
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         if screen is not None:
             geo = screen.availableGeometry()
             self.move(

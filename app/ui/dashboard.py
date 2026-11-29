@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -848,9 +849,13 @@ class Dashboard(QWidget):
             row["value"].setText(tr("dashboard.rhythm_off"))
             row["bar"].setValue(0)
             return
+        if not math.isfinite(remaining):
+            row["value"].setText("--:--")
+            row["bar"].setValue(0)
+            return
         text = self._usage.format_short_duration(remaining)
         row["value"].setText(text)
-        if total > 0:
+        if math.isfinite(total) and total > 0:
             progress = int(max(0.0, min(1.0, 1.0 - remaining / total)) * 100)
             row["bar"].setValue(progress)
 
@@ -861,7 +866,11 @@ class Dashboard(QWidget):
         if total > 0:
             progress = min(100, int((active_seconds / total) * 100))
         self._progress_bar.setValue(progress)
-        self._countdown_label.setText(self._usage.format_short_duration(remaining))
+        self._countdown_label.setText(
+            self._usage.format_short_duration(remaining)
+            if math.isfinite(remaining)
+            else "--:--"
+        )
         state_name = self._safe_get_state_name()
         if state_name in ("SHORT_BREAK", "LONG_BREAK"):
             self._countdown_title.setText(tr("dashboard.break_in_progress"))
