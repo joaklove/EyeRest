@@ -1,16 +1,7 @@
-"""Design System 通用组件（V0.6）。
+"""Design System 通用组件（V0.7「芽芽陪伴」）。
 
-仅放跨页面复用的最小原子组件：
-
-* :class:`SoftCard` — 暖色圆角卡片
-* :class:`SectionTitle` — 区块标题（左侧 3px 主色 accent + 文字）
-* :class:`GhostButton` — 透明边框次按钮
-* :class:`PrimaryButton` — 主色实心按钮
-* :class:`NoScrollSpinBox` — 禁滚轮数值框（继承自 V0.5.1）
-* :class:`StatTile` — 5 列数据小方块
-
-业务页面（Dashboard / Settings / Statistics）共用这些组件，保证视觉
-一致性。组件内部颜色/字号/圆角全部从 :mod:`app.ui.theme.tokens` 取。
+仅放跨页面复用的最小原子组件。组件内部颜色、字号、圆角全部从
+:mod:`app.ui.theme.tokens` 取，保证桌面端与方案 3 的视觉语言一致。
 """
 
 from __future__ import annotations
@@ -24,6 +15,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -41,7 +33,7 @@ def rgba(hex_color: str, alpha: float) -> str:
 
 
 class SoftCard(QFrame):
-    """暖色圆角卡片（白底 + 暖灰边 + 柔和阴影）。"""
+    """奶油纸卡：柔和边框与方案 3 的大圆角。"""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -56,7 +48,7 @@ class SoftCard(QFrame):
 
 
 class SectionTitle(QLabel):
-    """区块标题：左侧 3px 主色 accent + 文字（截图风格）。"""
+    """区块标题：靠字重与留白建立层级，不依赖装饰竖线。"""
 
     def __init__(self, text: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(text, parent)
@@ -64,53 +56,54 @@ class SectionTitle(QLabel):
             f"color: {tokens.TEXT_PRIMARY};"
             f"font-size: {tokens.H2}px;"
             f"font-weight: {tokens.WEIGHT_BOLD};"
-            f"padding-left: {tokens.SPACE_2}px;"
-            f"border-left: 3px solid {tokens.PRIMARY};"
+            f"padding-left: 0px;"
+            f"border: none;"
         )
 
 
 class PrimaryButton(QPushButton):
-    """主色实心按钮（圆角 10、高度自适应）。"""
+    """珊瑚主操作按钮。"""
 
     def __init__(self, text: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(36)
+        self.setMinimumHeight(38)
         self.setStyleSheet(
             f"QPushButton {{"
-            f"  background-color: {tokens.PRIMARY};"
+            f"  background-color: {tokens.CORAL};"
             f"  color: {tokens.TEXT_INVERTED};"
             f"  border: none;"
-            f"  border-radius: {tokens.RADIUS_MD};"
-            f"  padding: 8px 22px;"
+            f"  border-radius: {tokens.RADIUS_BUTTON}px;"
+            f"  padding: {tokens.BUTTON_PAD_V}px {tokens.BUTTON_PAD_H}px;"
             f"  font-size: {tokens.BODY}px;"
             f"  font-weight: {tokens.WEIGHT_BOLD};"
             f"}}"
-            f"QPushButton:hover {{ background-color: {tokens.PRIMARY_HOVER}; }}"
-            f"QPushButton:pressed {{ background-color: {tokens.PRIMARY_PRESSED}; }}"
+            f"QPushButton:hover {{ background-color: {tokens.CORAL_DEEP}; }}"
+            f"QPushButton:pressed {{ background-color: {tokens.CORAL_DEEP}; }}"
+            f"QPushButton:focus {{ border: 2px solid {tokens.CORAL_DEEP}; }}"
             f"QPushButton:disabled {{ background-color: {tokens.BORDER}; color: {tokens.TEXT_DISABLED}; }}"
         )
 
 
 class GhostButton(QPushButton):
-    """次按钮：透明背景 + 暖灰边框。"""
+    """奶油纸面次按钮。"""
 
     def __init__(self, text: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(36)
+        self.setMinimumHeight(38)
         self.setStyleSheet(
             f"QPushButton {{"
-            f"  background-color: transparent;"
+            f"  background-color: {tokens.BG_SURFACE};"
             f"  color: {tokens.TEXT_PRIMARY};"
             f"  border: 1px solid {tokens.BORDER};"
-            f"  border-radius: {tokens.RADIUS_MD};"
-            f"  padding: 8px 18px;"
+            f"  border-radius: {tokens.RADIUS_BUTTON}px;"
+            f"  padding: {tokens.BUTTON_PAD_V}px {tokens.BUTTON_PAD_H}px;"
             f"  font-size: {tokens.BODY}px;"
             f"  font-weight: {tokens.WEIGHT_MEDIUM};"
             f"}}"
-            f"QPushButton:hover {{ background-color: {tokens.BG_SOFT}; border-color: {tokens.PRIMARY}; }}"
-            f"QPushButton:pressed {{ background-color: {tokens.PRIMARY_SOFT}; }}"
+            f"QPushButton:hover {{ background-color: {tokens.BG_RAISED}; border-color: {tokens.LAVENDER_TEXT}; }}"
+            f"QPushButton:pressed {{ background-color: {tokens.BG_SOFT}; }}"
             f"QPushButton:disabled {{ color: {tokens.TEXT_DISABLED}; border-color: {tokens.BORDER_SOFT}; }}"
         )
 
@@ -132,7 +125,7 @@ class NoScrollSpinBox(QSpinBox):
             f"  padding: 4px 12px;"
             f"  font-size: {tokens.BODY}px;"
             f"}}"
-            f"QSpinBox:focus {{ border-color: {tokens.PRIMARY}; }}"
+            f"QSpinBox:focus {{ border-color: {tokens.CORAL_DEEP}; }}"
         )
 
     def wheelEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
@@ -160,9 +153,9 @@ class StatTile(QFrame):
     def _build(self, icon: str, label: str, icon_asset: Optional[str] = None) -> None:
         self.setStyleSheet(
             f"QFrame#StatTile {{"
-            f"  background-color: {tokens.BG_SURFACE};"
-            f"  border: 1px solid {tokens.BORDER_SOFT};"
-            f"  border-radius: {tokens.RADIUS_LG};"
+            f"  background-color: {rgba(self._accent, 0.10)};"
+            f"  border: 1px solid {rgba(self._accent, 0.20)};"
+            f"  border-radius: {tokens.RADIUS_LG}px;"
             f"}}"
         )
         layout = QVBoxLayout(self)
@@ -208,7 +201,7 @@ class StatTile(QFrame):
 
 
 class RhythmCard(QFrame):
-    """节奏小卡（展示板风格：彩色圆底图标 + 标题 + 倒计时）。"""
+    """照顾方式卡：语义底色、倒计时与真实进度条。"""
 
     def __init__(
         self,
@@ -223,24 +216,23 @@ class RhythmCard(QFrame):
         self.setObjectName("RhythmCard")
         self.setStyleSheet(
             f"QFrame#RhythmCard {{"
-            f"  background-color: {tokens.BG_SURFACE};"
-            f"  border: 1px solid {tokens.BORDER_SOFT};"
-            f"  border-radius: {tokens.RADIUS_LG};"
+            f"  background-color: {rgba(accent, 0.10)};"
+            f"  border: 1px solid {rgba(accent, 0.20)};"
+            f"  border-radius: {tokens.RADIUS_LG}px;"
             f"}}"
         )
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 16, 16, 14)
+        layout.setSpacing(10)
 
-        # 顶部：圆底图标 + 标题
         top = QHBoxLayout()
         top.setSpacing(10)
         self._icon = QLabel(icon, self)
-        self._icon.setFixedSize(34, 34)
+        self._icon.setFixedSize(36, 36)
         self._icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._icon.setStyleSheet(
-            f"QLabel {{ background-color: {rgba(accent, 0.14)};"
-            f" border-radius: 17px; font-size: 15px; }}"
+            f"QLabel {{ background-color: {rgba(accent, 0.20)};"
+            f" border-radius: 14px; font-size: 15px; }}"
         )
         if icon_asset and assets.has(icon_asset):
             self._icon.setText("")
@@ -255,10 +247,9 @@ class RhythmCard(QFrame):
         top.addStretch(1)
         layout.addLayout(top)
 
-        # 倒计时值
         self._value = QLabel("--", self)
         font = QFont()
-        font.setPointSize(tokens.H2 - 2)
+        font.setPointSize(22)
         font.setWeight(tokens.WEIGHT_BOLD)
         self._value.setFont(font)
         self._value.setStyleSheet(
@@ -266,5 +257,20 @@ class RhythmCard(QFrame):
         )
         layout.addWidget(self._value)
 
+        self._progress = QProgressBar(self)
+        self._progress.setRange(0, 100)
+        self._progress.setValue(0)
+        self._progress.setTextVisible(False)
+        self._progress.setFixedHeight(6)
+        self._progress.setStyleSheet(
+            f"QProgressBar {{ background-color: {rgba(accent, 0.14)};"
+            f" border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background-color: {accent}; border-radius: 3px; }}"
+        )
+        layout.addWidget(self._progress)
+
     def set_value(self, value: str) -> None:
         self._value.setText(value)
+
+    def set_progress(self, value: int) -> None:
+        self._progress.setValue(max(0, min(100, int(value))))

@@ -19,8 +19,8 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame  # noqa: E402
 
 from app.config import defaults  # noqa: E402
 from app.core.event_bus import EventBus  # noqa: E402
@@ -177,6 +177,43 @@ class TestMainWindowSidebar(unittest.TestCase):
     def test_sidebar_has_four_items(self) -> None:
         self.assertEqual(len(self.window._nav_buttons), 4)
 
+    def test_top_navigation_is_above_page_stack(self) -> None:
+        first = self.window._nav_buttons[0]
+        nav_bottom = first.mapTo(self.window, QPoint(0, first.height())).y()
+        stack_top = self.window._stack.mapTo(self.window, QPoint(0, 0)).y()
+        self.assertLess(nav_bottom, stack_top)
+
+    def test_minimum_width_keeps_home_cards_separate(self) -> None:
+        self.window.resize(tokens.WINDOW_MIN_W, tokens.WINDOW_MIN_H)
+        QApplication.processEvents()
+        buddy = self.window._dashboard.findChild(QFrame, "BuddyCard")
+        harvest = self.window._dashboard.findChild(QFrame, "HarvestCard")
+        self.assertIsNotNone(buddy)
+        self.assertIsNotNone(harvest)
+        assert buddy is not None and harvest is not None
+        buddy_right = buddy.mapTo(
+            self.window._dashboard, QPoint(buddy.width(), 0)
+        ).x()
+        harvest_left = harvest.mapTo(self.window._dashboard, QPoint(0, 0)).x()
+        self.assertLessEqual(buddy_right, harvest_left)
+
+    def test_english_top_navigation_fits_minimum_width(self) -> None:
+        from app.i18n import set_language
+
+        self.window.resize(tokens.WINDOW_MIN_W, tokens.WINDOW_MIN_H)
+        set_language("en")
+        try:
+            self.window.retranslate_ui()
+            QApplication.processEvents()
+            last = self.window._nav_buttons[-1]
+            nav_right = last.mapTo(self.window, QPoint(last.width(), 0)).x()
+            badge_left = self.window._status_badge.mapTo(
+                self.window, QPoint(0, 0)
+            ).x()
+            self.assertLessEqual(nav_right, badge_left)
+        finally:
+            set_language("zh")
+
     def test_default_active_is_dashboard(self) -> None:
         self.assertTrue(self.window._nav_buttons[0].isChecked())
         self.assertEqual(self.window._stack.currentIndex(), 0)
@@ -255,6 +292,27 @@ class TestMainWindowSidebar(unittest.TestCase):
             self.assertEqual(self.window._about_page._tagline.text(), tr("about.tagline"))
         finally:
             set_language("zh")
+
+
+class TestGardenI18n(unittest.TestCase):
+    def test_zh_en_translation_keys_match(self) -> None:
+        from app.i18n.translator import _STRINGS
+
+        self.assertEqual(set(_STRINGS["zh"]), set(_STRINGS["en"]))
+
+    def test_garden_copy_exists_in_both_languages(self) -> None:
+        from app.i18n.translator import _STRINGS
+
+        required = {
+            "dashboard.buddy_greeting",
+            "dashboard.buddy_watered_speech",
+            "dashboard.harvest_total",
+            "dashboard.care_subtitle",
+        }
+        for language in ("zh", "en"):
+            self.assertTrue(required.issubset(_STRINGS[language]))
+            for key in required:
+                self.assertTrue(_STRINGS[language][key].strip())
 
 
 class TestDashboardV06(unittest.TestCase):

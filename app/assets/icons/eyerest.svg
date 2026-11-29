@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- 背景圆 -->
-  <circle cx="32" cy="32" r="30" fill="#4A90E2" stroke="#357ABD" stroke-width="2"/>
-  <!-- 眼睛轮廓 -->
-  <path d="M12 32 Q32 16 52 32 Q32 48 12 32 Z" fill="white" stroke="#357ABD" stroke-width="2"/>
-  <!-- 瞳孔 -->
-  <circle cx="32" cy="32" r="8" fill="#2C3E50"/>
-  <!-- 高光 -->
-  <circle cx="29" cy="29" r="3" fill="white" opacity="0.8"/>
+  <!-- 芽芽陪伴：珊瑚圆底、奶油眼睛与嫩芽 -->
+  <circle cx="32" cy="32" r="30" fill="#FF8F78" stroke="#E66D58" stroke-width="2"/>
+  <path d="M12 32 Q32 16 52 32 Q32 48 12 32 Z" fill="#FFFDF7" stroke="#E66D58" stroke-width="2"/>
+  <circle cx="32" cy="32" r="8" fill="#39304F"/>
+  <circle cx="29" cy="29" r="3" fill="#FFFFFF" opacity="0.9"/>
+  <path d="M49 17 Q48 10 53 8 Q57 13 49 17 Z" fill="#69B99B"/>
+  <path d="M48 19 Q48 13 51 10" fill="none" stroke="#3F8C71" stroke-width="2" stroke-linecap="round"/>
 </svg>

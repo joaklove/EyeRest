@@ -18,13 +18,14 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from app.config import defaults
 from app.core.event_bus import EventBus, EventType
 from app.i18n import get_translator, tr
+from app.ui.theme import tokens
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
 def _make_fallback_icon(size: int = 64) -> QIcon:
-    """绘制一个简单的蓝色圆形 + 白色眼睛轮廓作为兜底图标。
+    """绘制一个珊瑚圆形 + 奶油眼睛轮廓作为兜底图标。
 
     当资源文件不存在或无法加载时使用。
     """
@@ -34,14 +35,14 @@ def _make_fallback_icon(size: int = 64) -> QIcon:
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.Antialiasing, True)
 
-    # 蓝色背景圆
-    painter.setBrush(QColor("#4A90E2"))
-    painter.setPen(QPen(QColor("#357ABD"), 2))
+    # 珊瑚背景圆
+    painter.setBrush(QColor(tokens.CORAL))
+    painter.setPen(QPen(QColor(tokens.CORAL_DEEP), 2))
     painter.drawEllipse(2, 2, size - 4, size - 4)
 
-    # 白色眼睛轮廓
-    painter.setBrush(QColor("white"))
-    painter.setPen(QPen(QColor("#357ABD"), 2))
+    # 奶油色眼睛轮廓
+    painter.setBrush(QColor(tokens.TEXT_INVERTED))
+    painter.setPen(QPen(QColor(tokens.CORAL_DEEP), 2))
     eye_margin = int(size * 0.18)
     eye_rect_top = int(size * 0.30)
     eye_rect_height = int(size * 0.40)
@@ -52,13 +53,21 @@ def _make_fallback_icon(size: int = 64) -> QIcon:
         eye_rect_height,
     )
 
-    # 深色瞳孔
+    # 深紫色瞳孔与高光
     pupil_size = int(size * 0.18)
     pupil_x = (size - pupil_size) // 2
     pupil_y = (size - pupil_size) // 2
-    painter.setBrush(QColor("#2C3E50"))
+    painter.setBrush(QColor(tokens.TEXT_PRIMARY))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.drawEllipse(pupil_x, pupil_y, pupil_size, pupil_size)
+    highlight_size = max(2, int(size * 0.05))
+    painter.setBrush(QColor(tokens.TEXT_INVERTED))
+    painter.drawEllipse(
+        pupil_x + max(1, pupil_size // 5),
+        pupil_y + max(1, pupil_size // 5),
+        highlight_size,
+        highlight_size,
+    )
 
     painter.end()
     return QIcon(pix)
@@ -239,13 +248,20 @@ class TrayIcon(QObject):
         """构建右键菜单。"""
         self._menu = QMenu()
         self._menu.setStyleSheet(
-            "QMenu { font-size: 13px; }"
-            "QMenu::item { padding: 4px 20px; }"
-            "QMenu::separator { height: 1px; background: #ccc; margin: 4px 8px; }"
+            f"QMenu {{ font-size: 13px; background-color: {tokens.BG_SURFACE};"
+            f" color: {tokens.TEXT_PRIMARY}; border: 1px solid {tokens.BORDER};"
+            f" border-radius: {tokens.RADIUS_MD}px; padding: 6px; }}"
+            f"QMenu::item {{ padding: 8px 22px; border-radius: {tokens.RADIUS_SM}px; }}"
+            "QMenu::item:selected { background-color: "
+            f"{tokens.LAVENDER}; color: {tokens.TEXT_PRIMARY}; }}"
+            "QMenu::item:disabled { color: "
+            f"{tokens.TEXT_MUTED}; }}"
+            "QMenu::separator { height: 1px; background: "
+            f"{tokens.BORDER_SOFT}; margin: 4px 8px; }}"
         )
 
         # 标题（不可选）
-        title_action = QAction(f"👁 {defaults.APP_NAME} v{defaults.APP_VERSION}", self._menu)
+        title_action = QAction(f"{defaults.APP_NAME} v{defaults.APP_VERSION}", self._menu)
         title_action.setEnabled(False)
         self._menu.addAction(title_action)
 

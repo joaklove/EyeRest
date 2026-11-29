@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.ui.theme import tokens
+from app.ui.theme.components import rgba
 
 from app.config import defaults
 from app.i18n.translator import tr
@@ -205,16 +206,16 @@ class VisualCuePopup(QWidget):
         self._progress.setTextVisible(False)
         self._progress.setFixedHeight(4)
         self._progress.setStyleSheet(
-            """
-            QProgressBar {
-                background-color: rgba(255, 255, 255, 40);
+            f"""
+            QProgressBar {{
+                background-color: {rgba(tokens.PRIMARY, 0.16)};
                 border: none;
                 border-radius: 2px;
-            }
-            QProgressBar::chunk {
-                background-color: #26AE89;
+            }}
+            QProgressBar::chunk {{
+                background-color: {tokens.PRIMARY_TEXT};
                 border-radius: 2px;
-            }
+            }}
             """
         )
         self._progress.setVisible(False)

@@ -18,8 +18,8 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtGui import QColor, QKeyEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame  # noqa: E402
 
 from app.config import defaults  # noqa: E402
 from app.core.break_engine import BreakEngine  # noqa: E402
@@ -27,6 +27,7 @@ from app.core.clock import FakeClock  # noqa: E402
 from app.core.event_bus import EventBus, EventType  # noqa: E402
 from app.i18n import get_language, set_language, tr  # noqa: E402
 from app.ui.break_window import BreakWindow, BreakWarningPopup  # noqa: E402
+from app.ui.theme import tokens  # noqa: E402
 
 
 # 全局 QApplication（Qt 要求单例）
@@ -270,6 +271,22 @@ class TestBreakWindow(unittest.TestCase):
         self.assertEqual(self.window.postpone_duration, 600)
         self.assertEqual(self.window.postpone_button.text(), tr("common.postpone_minutes", minutes=10))
 
+    def test_garden_break_card_and_progress_palette(self) -> None:
+        card = self.window.findChild(QFrame, "breakCard")
+        self.assertIsNotNone(card)
+        assert card is not None
+        self.assertIn(tokens.BG_SURFACE, card.styleSheet())
+        self.assertNotIn("rgba(30, 30, 40", card.styleSheet())
+        self.assertEqual(
+            self.window.progress._ring_color.getRgb()[:3],
+            QColor(tokens.PRIMARY_SOFT).getRgb()[:3],
+        )
+        self.assertEqual(
+            self.window.progress._progress_color.getRgb()[:3],
+            QColor(tokens.PRIMARY_TEXT).getRgb()[:3],
+        )
+        self.assertEqual(self.window.skip_button.objectName(), "skipButton")
+
     # ------------------------------------------------------------------
     # 长休息
     # ------------------------------------------------------------------
@@ -302,6 +319,16 @@ class TestBreakWarningPopup(unittest.TestCase):
     def test_init(self) -> None:
         self.assertEqual(self.popup.break_type, "short")
         self.assertEqual(self.popup.duration, 3)
+
+    def test_garden_warning_card_and_action_palette(self) -> None:
+        card = self.popup.findChild(QFrame, "warningCard")
+        self.assertIsNotNone(card)
+        assert card is not None
+        self.assertIn(tokens.BG_SURFACE, card.styleSheet())
+        self.assertIn(tokens.CORAL, card.styleSheet())
+        self.assertNotIn("rgba(40, 40, 55", card.styleSheet())
+        self.assertEqual(self.popup.accept_button.objectName(), "acceptButton")
+        self.assertGreaterEqual(self.popup.width(), 360)
 
     def test_configure_hot_updates_duration_and_postpone_limit(self) -> None:
         self.popup.configure("long", duration=60, max_postpone=5)

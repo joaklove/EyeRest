@@ -1,26 +1,15 @@
-"""Dashboard 首页（V0.6「轻奢艺术·温暖治愈」暖色版）。
+"""Dashboard 首页（V0.7「芽芽陪伴」）。
 
-设计要点：
+* 问候 + 实时状态
+* 芽芽 Buddy Card：气泡、吉祥物、下一次休息与大倒计时
+* 今日小收获：真实统计，不做扣分与虚假打卡
+* 接下来会发生什么 + 快捷设置
+* 四种照顾方式与底部操作
 
-* **顶部 Hero**：大号屏幕暴露时长 + 副标题 + ACTIVE 状态徽章
-* **四层节奏卡**（右侧并排 4 个小卡）：眨眼 / 远眺 / 活动 / 长休
-  —— 颜色与图标区分，但同一组件 :class:`RhythmCard`
-* **当前状态 + 快捷设置**：两列并排，状态卡含小角色图标 + 下一次
-  提醒倒计时；快捷设置 4 个圆形入口（提示位置 / 强度 / 提示音 / 更多）
-* **今日数据**：5 个 :class:`StatTile`（专注时长 / 眨眼 / 远眺 /
-  活动 / 长休）
-* **底部快捷操作**：立即休息（主色）/ 暂停 / 重置（次按钮）
-
-保持以下属性名（tests/test_dashboard_and_usage.py 依赖）：
-
-* ``_status_label`` / ``_status_dot``
-* ``_active_time_label`` / ``_uptime_label``
-* ``_progress_bar`` / ``_countdown_label`` / ``_countdown_title``
-* ``_break_count_label`` / ``_skipped_label`` / ``_natural_label``
-  （dict 形式，含 "value" 子控件）
-* ``_rhythm_rows``（dict 形式，含 "value" 和 "bar"）
-
-业务数据流（``update_display``、``_refresh_*``、``_safe_*``）保留不动。
+保留既有测试/业务接口：``_status_label`` / ``_status_dot``、
+``_active_time_label`` / ``_uptime_label``、``_progress_bar``、
+``_countdown_label`` / ``_countdown_title``、三个统计 legacy 别名与
+``_rhythm_rows``。所有数据刷新方法保持原语义。
 """
 
 from __future__ import annotations
@@ -28,8 +17,8 @@ from __future__ import annotations
 import math
 from typing import Any, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
@@ -107,7 +96,7 @@ class _CardFrame(QFrame):
             shadow = QGraphicsDropShadowEffect(self)
             shadow.setBlurRadius(18)
             shadow.setOffset(0, 2)
-            shadow.setColor(QColor(45, 55, 72, 22))
+            shadow.setColor(QColor(77, 54, 113, 24))
             self.setGraphicsEffect(shadow)
         except Exception:  # noqa: BLE001
             pass
@@ -135,31 +124,31 @@ class _QuickTile(QFrame):
             f" border: none; border-radius: {tokens.RADIUS_MD}px; }}"
         )
         col = QVBoxLayout(self)
-        col.setContentsMargins(2, 6, 2, 6)
-        col.setSpacing(6)
+        col.setContentsMargins(0, 2, 0, 2)
+        col.setSpacing(4)
         chip = QLabel(self)
         chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        chip.setFixedSize(46, 46)
+        chip.setFixedSize(36, 36)
         chip.setStyleSheet(
-            f"QLabel {{ background-color: {rgba(tokens.PRIMARY_SOFT, 0.9)};"
-            f" border-radius: 23px; }}"
+            f"QLabel {{ background-color: {tokens.LAVENDER};"
+            f" border-radius: 14px; }}"
         )
         if icon_asset and assets.has(icon_asset):
-            chip.setPixmap(assets.pixmap(icon_asset, 30))
+            chip.setPixmap(assets.pixmap(icon_asset, 23))
         else:
             chip.setText("•")
         col.addWidget(chip, alignment=Qt.AlignmentFlag.AlignCenter)
         self._label = QLabel(label, self)
         self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._label.setStyleSheet(
-            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.CAPTION}px;"
+            f"color: {tokens.TEXT_PRIMARY}; font-size: 10px;"
             f" font-weight: {tokens.WEIGHT_MEDIUM}; background: transparent;"
         )
         col.addWidget(self._label)
         self._sub = QLabel("", self)
         self._sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._sub.setStyleSheet(
-            f"color: {tokens.TEXT_MUTED}; font-size: 11px; background: transparent;"
+            f"color: {tokens.TEXT_MUTED}; font-size: 9px; background: transparent;"
         )
         col.addWidget(self._sub)
 
@@ -173,6 +162,54 @@ class _QuickTile(QFrame):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mousePressEvent(event)
+
+
+class _HarvestStat(QFrame):
+    """珊瑚收获卡里的迷你统计值（白字、透明底）。"""
+
+    def __init__(self, label: str, value: str = "--", parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(3)
+        col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._value = QLabel(value, self)
+        self._value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._value.setStyleSheet(
+            f"color: {tokens.TEXT_INVERTED}; font-size: 15px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
+        )
+        col.addWidget(self._value)
+        self._label = QLabel(label, self)
+        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._label.setStyleSheet(
+            "color: rgba(255, 255, 255, 0.82); font-size: 9px; background: transparent;"
+        )
+        col.addWidget(self._label)
+
+    def set_value(self, value: str) -> None:
+        self._value.setText(value)
+
+    def set_label(self, value: str) -> None:
+        self._label.setText(value)
+
+
+class _BuddyArt(QWidget):
+    """芽芽与薰衣草圆底（同层绘制，避免布局互相遮挡）。"""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(170, 190)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(tokens.LAVENDER))
+        painter.drawEllipse(QRectF(7, 34, 156, 156))
+        pm = assets.pixmap("sprout_buddy", 150)
+        painter.drawPixmap(QRectF(10, 9, 150, 181), pm, QRectF(pm.rect()))
+        painter.end()
 
 
 # ---------------------------------------------------------------------------
@@ -217,6 +254,24 @@ class Dashboard(QWidget):
 
         self._rhythm_title: Optional[QLabel] = None
         self._rhythm_rows: dict[str, dict] = {}
+        self._watered = False
+        self._harvest_total: Optional[QLabel] = None
+        self._harvest_leaves: list[QLabel] = []
+        self._water_btn: Optional[QPushButton] = None
+        self._buddy_speech: Optional[QLabel] = None
+        self._buddy_description: Optional[QLabel] = None
+        self._next_time_label: Optional[QLabel] = None
+        self._care_subtitle: Optional[QLabel] = None
+        self._adjust_button: Optional[QPushButton] = None
+        self._buddy_next_label: Optional[QLabel] = None
+        self._buddy_heading: Optional[QLabel] = None
+        self._timer_suffix_label: Optional[QLabel] = None
+        self._next_title_label: Optional[QLabel] = None
+        self._next_event_label: Optional[QLabel] = None
+        self._next_event_sub_label: Optional[QLabel] = None
+        self._next_note_label: Optional[QLabel] = None
+        self._harvest_title_label: Optional[QLabel] = None
+        self._harvest_note_label: Optional[QLabel] = None
         # 今日数据三列的取值标签由 legacy 别名暴露（见 _build_today_card）：
         # ``_break_count_label`` → 远眺、``_skipped_label`` → 活动、``_natural_label`` → 长休。
         # 三列各自取独立数据源，不再共用一个求和值。
@@ -253,26 +308,26 @@ class Dashboard(QWidget):
         scroll.setWidget(content)
 
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(28, 22, 28, 22)
-        layout.setSpacing(18)
+        layout.setContentsMargins(28, 20, 28, 22)
+        layout.setSpacing(16)
 
-        # ① Hero
+        # ① 问候与状态
         layout.addWidget(self._build_hero())
-        # ② 四层节奏卡（4 列）
+
+        # ② 芽芽陪伴 + 今日收获 / 下一步
+        playground = QHBoxLayout()
+        playground.setSpacing(14)
+        playground.addWidget(self._build_buddy_card(), 5)
+        care = QVBoxLayout()
+        care.setSpacing(14)
+        care.addWidget(self._build_today_stats_card())
+        care.addWidget(self._build_status_card())
+        playground.addLayout(care, 3)
+        layout.addLayout(playground)
+
+        # ③ 四种照顾方式
         layout.addWidget(self._build_rhythm_grid())
-        # ③ 当前状态 + 快捷设置（两列）
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        row.addWidget(self._build_status_card(), 2)
-        row.addWidget(self._build_quick_settings_card(), 3)
-        layout.addLayout(row)
-        # ④ 今日数据 + 引言卡（展示板第三行：宽统计 + 窄引言）
-        row2 = QHBoxLayout()
-        row2.setSpacing(14)
-        row2.addWidget(self._build_today_stats_card(), 5)
-        row2.addWidget(self._build_quote_card(), 3)
-        layout.addLayout(row2)
-        # ⑤ 快捷操作
+        # ④ 快捷操作
         layout.addLayout(self._build_quick_actions())
         layout.addStretch(1)
 
@@ -280,99 +335,171 @@ class Dashboard(QWidget):
     # ① Hero：问候横幅（暖色渐变 + 问候语 + 专注时长胶囊）
     # ------------------------------------------------------------------
     def _build_hero(self) -> QWidget:
-        card = QFrame(self)
-        card.setObjectName("HeroCard")
-        card.setStyleSheet(
-            f"QFrame#HeroCard {{"
-            f"  background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
-            f"    stop:0 #FFF6E8, stop:0.55 #FDF2E4, stop:1 #EAF7F0);"
-            f"  border: 1px solid {tokens.BORDER_SOFT};"
-            f"  border-radius: {tokens.RADIUS_XL}px;"
-            f"}}"
-        )
-        layout = QHBoxLayout(card)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(20)
+        """问候、屏幕暴露时长与状态 chip。"""
+        wrap = QWidget(self)
+        wrap.setObjectName("bgCanvasScope")
+        wrap.setStyleSheet(f"QWidget#bgCanvasScope {{ background-color: {tokens.BG_CANVAS}; }}")
+        layout = QHBoxLayout(wrap)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
 
-        # 左侧文字列
         text_col = QVBoxLayout()
-        text_col.setSpacing(6)
+        text_col.setSpacing(4)
+        self._hero_greeting = QLabel(tr("dashboard.buddy_greeting"), wrap)
+        self._hero_greeting.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; background: transparent;"
+            f" font-family: '{tokens.FONT_DISPLAY or 'Microsoft YaHei UI'}';"
+        )
+        self._hero_greeting.setFont(_display_font(24))
+        text_col.addWidget(self._hero_greeting)
+        self._hero_wish = QLabel(tr("dashboard.buddy_subtitle", time="00:00"), wrap)
+        self._hero_wish.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.SECONDARY}px;"
+            f" background: transparent;"
+        )
+        self._hero_wish.setWordWrap(True)
+        text_col.addWidget(self._hero_wish)
+        layout.addLayout(text_col, 1)
 
-        # 状态徽章（pill：圆点 + 状态文字）
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        right.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         badge_row = QHBoxLayout()
         badge_row.setSpacing(6)
-        self._status_dot = QLabel("●", card)
+        self._status_dot = QLabel("●", wrap)
         self._status_dot.setStyleSheet(
             f"color: {tokens.PRIMARY}; font-size: 12px; background: transparent;"
         )
         badge_row.addWidget(self._status_dot)
-        self._status_label = QLabel(tr("state.active"), card)
+        self._status_label = QLabel(tr("state.active"), wrap)
         self._status_label.setStyleSheet(
             f"color: {tokens.PRIMARY_TEXT}; font-size: {tokens.CAPTION}px;"
             f" font-weight: {tokens.WEIGHT_MEDIUM};"
-            f" background-color: {rgba(tokens.PRIMARY, 0.14)};"
-            f" border-radius: {tokens.RADIUS_PILL}px; padding: 3px 12px;"
+            f" background-color: {tokens.PRIMARY_SOFT};"
+            f" border-radius: {tokens.RADIUS_PILL}px; padding: 5px 12px;"
         )
         badge_row.addWidget(self._status_label)
-        badge_row.addStretch(1)
-        text_col.addLayout(badge_row)
+        right.addLayout(badge_row)
 
-        # 问候语 + 祝愿（展示板主视觉）
-        self._hero_greeting = QLabel(tr("dashboard.hero_greeting"), card)
-        self._hero_greeting.setStyleSheet(
-            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.H3}px; background: transparent;"
-        )
-        text_col.addWidget(self._hero_greeting)
-        self._hero_wish = QLabel(tr("dashboard.hero_wish"), card)
-        display_family = tokens.FONT_DISPLAY or "Microsoft YaHei UI"
-        # 注意：全局 QSS 的 * { font-family } 会覆盖 setFont，
-        # 品牌字体必须在样式表里显式声明
-        self._hero_wish.setStyleSheet(
-            f"color: {tokens.TEXT_PRIMARY}; background: transparent;"
-            f" font-family: '{display_family}';"
-        )
-        self._hero_wish.setFont(_display_font(tokens.H1 + 2))
-        text_col.addWidget(self._hero_wish)
-
-        # 专注时长（保留 _active_time_label 供测试/数据流使用，收进胶囊行）
         time_row = QHBoxLayout()
-        time_row.setSpacing(8)
-        self._active_time_label = QLabel("--:--:--", card)
-        font = QFont()
-        font.setPointSize(tokens.H2)
-        font.setWeight(tokens.WEIGHT_BOLD)
-        self._active_time_label.setFont(font)
+        time_row.setSpacing(6)
+        self._active_time_label = QLabel("--:--:--", wrap)
         self._active_time_label.setStyleSheet(
-            f"color: {tokens.PRIMARY_TEXT}; background-color: {rgba(tokens.PRIMARY, 0.12)};"
-            f" border-radius: {tokens.RADIUS_MD}px; padding: 2px 14px;"
+            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.CAPTION}px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
         )
         time_row.addWidget(self._active_time_label)
-        # 副标题（应用运行时间）
-        self._uptime_label = QLabel("", card)
+        self._uptime_label = QLabel("", wrap)
         self._uptime_label.setStyleSheet(
-            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px; background: transparent;"
-        )
-        time_row.addWidget(self._uptime_label)
-        time_row.addStretch(1)
-        text_col.addLayout(time_row)
-        layout.addLayout(text_col, 1)
-
-        # 右侧：柔光圆底大眼 + 角落小语
-        right = QVBoxLayout()
-        right.setSpacing(4)
-        tip = QLabel(tr("dashboard.hero_tip"), card)
-        tip.setStyleSheet(
             f"color: {tokens.TEXT_MUTED}; font-size: {tokens.CAPTION}px; background: transparent;"
         )
-        tip.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-        right.addWidget(tip)
-        eye_wrap = QLabel(card)
-        eye_wrap.setFixedSize(84, 84)
-        eye_wrap.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        eye_wrap.setPixmap(assets.pixmap("hero_eye", 84))
-        right.addWidget(eye_wrap, alignment=Qt.AlignmentFlag.AlignHCenter)
-        right.addStretch(1)
+        time_row.addWidget(self._uptime_label)
+        right.addLayout(time_row)
         layout.addLayout(right)
+        return wrap
+
+    # ------------------------------------------------------------------
+    # ② 芽芽 Buddy Card
+    # ------------------------------------------------------------------
+    def _build_buddy_card(self) -> QWidget:
+        card = QFrame(self)
+        card.setObjectName("BuddyCard")
+        card.setMinimumHeight(330)
+        card.setStyleSheet(
+            f"QFrame#BuddyCard {{ background-color: {tokens.CREAM};"
+            f" border: 1px solid {tokens.BG_SURFACE};"
+            f" border-radius: 28px; }}"
+        )
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(24)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(77, 54, 113, 28))
+        card.setGraphicsEffect(shadow)
+
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(26, 24, 22, 22)
+        layout.setSpacing(12)
+
+        chat = QVBoxLayout()
+        chat.setSpacing(7)
+        label = QLabel(tr("dashboard.buddy_next_label"), card)
+        self._buddy_next_label = label
+        label.setStyleSheet(
+            f"color: {tokens.CORAL_DEEP}; font-size: {tokens.CAPTION}px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
+        )
+        chat.addWidget(label)
+        heading = QLabel(tr("dashboard.buddy_title"), card)
+        self._buddy_heading = heading
+        heading.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; background: transparent;"
+            f" font-family: '{tokens.FONT_DISPLAY or 'Microsoft YaHei UI'}';"
+        )
+        heading.setFont(_display_font(24))
+        heading.setWordWrap(True)
+        chat.addWidget(heading)
+        self._buddy_description = QLabel(tr("dashboard.buddy_description"), card)
+        self._buddy_description.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.SECONDARY}px;"
+            f" background: transparent;"
+        )
+        self._buddy_description.setWordWrap(True)
+        chat.addWidget(self._buddy_description)
+        chat.addSpacing(6)
+
+        self._countdown_title = QLabel(tr("dashboard.next_break_title"), card)
+        self._countdown_title.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
+            f" background: transparent;"
+        )
+        chat.addWidget(self._countdown_title)
+        timer_row = QHBoxLayout()
+        timer_row.setSpacing(9)
+        self._countdown_label = QLabel("--:--", card)
+        self._countdown_label.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; background: transparent;"
+        )
+        self._countdown_label.setFont(_display_font(42))
+        timer_row.addWidget(self._countdown_label)
+        suffix = QLabel(tr("dashboard.timer_suffix"), card)
+        self._timer_suffix_label = suffix
+        suffix.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
+            f" background: transparent;"
+        )
+        timer_row.addWidget(suffix, alignment=Qt.AlignmentFlag.AlignBottom)
+        timer_row.addStretch(1)
+        chat.addLayout(timer_row)
+
+        self._progress_bar = QProgressBar(card)
+        self._progress_bar.setRange(0, 100)
+        self._progress_bar.setValue(0)
+        self._progress_bar.setTextVisible(False)
+        self._progress_bar.setFixedHeight(7)
+        self._progress_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: {tokens.ACCENT_SOFT}; border: none;"
+            f" border-radius: 4px; }}"
+            f"QProgressBar::chunk {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
+            f" stop:0 {tokens.PRIMARY}, stop:1 {tokens.SUN}); border-radius: 4px; }}"
+        )
+        chat.addWidget(self._progress_bar)
+        chat.addStretch(1)
+        layout.addLayout(chat, 1)
+
+        art = QVBoxLayout()
+        art.setSpacing(8)
+        self._buddy_speech = QLabel(tr("dashboard.buddy_speech"), card)
+        self._buddy_speech.setWordWrap(True)
+        self._buddy_speech.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._buddy_speech.setStyleSheet(
+            f"QLabel {{ color: {tokens.TEXT_SECONDARY}; background-color: {tokens.BG_RAISED};"
+            f" border: 1px solid {tokens.BORDER_SOFT}; border-radius: 15px;"
+            f" padding: 10px 12px; font-size: 10px; }}"
+        )
+        art.addWidget(self._buddy_speech)
+        art.addWidget(_BuddyArt(card), alignment=Qt.AlignmentFlag.AlignHCenter)
+        art.addStretch(1)
+        layout.addLayout(art)
         return card
 
     # ------------------------------------------------------------------
@@ -386,16 +513,34 @@ class Dashboard(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        # 标题行
         title_row = QHBoxLayout()
-        title_row.setSpacing(8)
-        title = SectionTitle(tr("dashboard.rhythm_title"), wrap)
-        title_row.addWidget(title)
-        title_row.addStretch(1)
+        title_row.setSpacing(10)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        title = SectionTitle(tr("dashboard.care_title"), wrap)
         self._rhythm_title = title
+        title_col.addWidget(title)
+        subtitle = QLabel(tr("dashboard.care_subtitle"), wrap)
+        self._care_subtitle = subtitle
+        subtitle.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
+            f" background: transparent;"
+        )
+        title_col.addWidget(subtitle)
+        title_row.addLayout(title_col)
+        title_row.addStretch(1)
+        adjust = QPushButton(tr("dashboard.adjust_plan"), wrap)
+        self._adjust_button = adjust
+        adjust.setCursor(Qt.CursorShape.PointingHandCursor)
+        adjust.setStyleSheet(
+            f"QPushButton {{ color: {tokens.CORAL_DEEP}; background: transparent;"
+            f" border: none; font-size: {tokens.CAPTION}px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; padding: 4px; }}"
+        )
+        adjust.clicked.connect(self.open_settings_requested.emit)
+        title_row.addWidget(adjust, alignment=Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(title_row)
 
-        # 4 列卡
         row = QHBoxLayout()
         row.setSpacing(10)
         items = [
@@ -408,13 +553,11 @@ class Dashboard(QWidget):
         for key, icon, title_text, accent, asset in items:
             card = RhythmCard(icon=icon, title=title_text, accent=accent,
                               parent=wrap, icon_asset=asset)
-            # 隐藏原本的进度文本（用 rhythm_rows[].bar 维护进度）
             row.addWidget(card, 1)
             self._rhythm_widgets[key] = card
-            # 兼容旧测试属性结构
             self._rhythm_rows[key] = {
                 "value": card._value,  # type: ignore[attr-defined]
-                "bar": self._make_dummy_bar(),
+                "bar": card._progress,  # type: ignore[attr-defined]
             }
         layout.addLayout(row)
         return wrap
@@ -435,71 +578,75 @@ class Dashboard(QWidget):
     # ③ 当前状态卡（含小角色 + 下一次提醒）
     # ------------------------------------------------------------------
     def _build_status_card(self) -> QWidget:
+        """下一步提示 + 四个快捷设置入口。"""
         card = _CardFrame(self)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(9)
 
-        # 标题
-        title = QLabel(tr("dashboard.status_title"), card)
+        title = QLabel(tr("dashboard.next_title"), card)
+        self._next_title_label = title
         title.setStyleSheet(
             f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H3}px;"
-            f" font-weight: {tokens.WEIGHT_BOLD};"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
         )
         layout.addWidget(title)
 
-        # 状态图标（暖色小熊猫插画）+ 提示
-        info = QHBoxLayout()
-        info.setSpacing(14)
-        icon = QLabel(card)
-        icon.setPixmap(assets.pixmap("mascot_rest", 68))
-        icon.setFixedSize(72, 72)
+        event = QHBoxLayout()
+        event.setSpacing(10)
+        icon = QLabel("☀", card)
+        icon.setFixedSize(36, 36)
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        info.addWidget(icon)
-
-        col = QVBoxLayout()
-        col.setSpacing(4)
-        # 标题"下一次提醒：XX"
-        hint_title = QLabel(tr("dashboard.status_next_label"), card)
-        hint_title.setStyleSheet(
-            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
+        icon.setStyleSheet(
+            f"color: {tokens.WARNING}; background-color: {tokens.SUN_SOFT};"
+            f" border-radius: 14px; font-size: 18px;"
         )
-        col.addWidget(hint_title)
-        # 倒计时复用 _countdown_label / _countdown_title 以兼容测试
-        self._countdown_title = QLabel(tr("dashboard.break_upcoming"), card)
-        self._countdown_title.setStyleSheet(
+        event.addWidget(icon)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        event_title = QLabel(tr("dashboard.next_event"), card)
+        self._next_event_label = event_title
+        event_title.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.SECONDARY}px;"
+            f" font-weight: {tokens.WEIGHT_MEDIUM}; background: transparent;"
+        )
+        text.addWidget(event_title)
+        event_sub = QLabel(tr("dashboard.next_event_sub"), card)
+        self._next_event_sub_label = event_sub
+        event_sub.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: 10px; background: transparent;"
+        )
+        text.addWidget(event_sub)
+        event.addLayout(text, 1)
+        self._next_time_label = QLabel("--:--", card)
+        self._next_time_label.setStyleSheet(
             f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H3}px;"
-            f" font-weight: {tokens.WEIGHT_BOLD};"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
         )
-        col.addWidget(self._countdown_title)
-        self._countdown_label = QLabel("--:--", card)
-        self._countdown_label.setStyleSheet(
-            f"color: {tokens.PRIMARY}; font-size: {tokens.H2}px;"
-            f" font-weight: {tokens.WEIGHT_BOLD};"
+        event.addWidget(self._next_time_label)
+        layout.addLayout(event)
+
+        note = QLabel(tr("dashboard.next_note"), card)
+        self._next_note_label = note
+        note.setWordWrap(True)
+        note.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: 10px; background: transparent;"
         )
-        col.addWidget(self._countdown_label)
-        info.addLayout(col, 1)
-        layout.addLayout(info)
+        layout.addWidget(note)
+
+        divider = QFrame(card)
+        divider.setFixedHeight(1)
+        divider.setStyleSheet(f"QFrame {{ background-color: {tokens.BORDER_SOFT}; border: none; }}")
+        layout.addWidget(divider)
+        layout.addLayout(self._build_quick_settings_row(card))
         return card
 
     # ------------------------------------------------------------------
     # ④ 快捷设置卡（4 个可点击圆形入口 + 当前值副文本）
     # ------------------------------------------------------------------
-    def _build_quick_settings_card(self) -> QWidget:
-        card = _CardFrame(self)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.setSpacing(12)
-
-        title = QLabel(tr("dashboard.quick_settings_title"), card)
-        title.setStyleSheet(
-            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H3}px;"
-            f" font-weight: {tokens.WEIGHT_BOLD};"
-        )
-        layout.addWidget(title)
-
+    def _build_quick_settings_row(self, parent: QWidget) -> QHBoxLayout:
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setSpacing(4)
         items = [
             (tr("dashboard.quick_position"), "position", "icon_position"),
             (tr("dashboard.quick_intensity"), "intensity", "icon_intensity"),
@@ -508,13 +655,27 @@ class Dashboard(QWidget):
         ]
         self._quick_tiles: dict[str, _QuickTile] = {}
         for label, key, asset in items:
-            tile = _QuickTile(label, card, icon_asset=asset)
+            tile = _QuickTile(label, parent, icon_asset=asset)
             tile.clicked.connect(self.open_settings_requested.emit)
             row.addWidget(tile, 1)
             self._quick_tiles[key] = tile
-        layout.addLayout(row)
-        layout.addStretch(1)
         self.refresh_quick_values()
+        return row
+
+    def _build_quick_settings_card(self) -> QWidget:
+        """兼容旧调用：独立快捷设置卡。"""
+        card = _CardFrame(self)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+        title = QLabel(tr("dashboard.quick_settings_title"), card)
+        title.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H3}px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
+        )
+        layout.addWidget(title)
+        layout.addLayout(self._build_quick_settings_row(card))
+        layout.addStretch(1)
         return card
 
     def refresh_quick_values(self) -> None:
@@ -574,37 +735,69 @@ class Dashboard(QWidget):
     # ⑤ 今日数据（5 个 StatTile）
     # ------------------------------------------------------------------
     def _build_today_stats_card(self) -> QWidget:
-        card = _CardFrame(self)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.setSpacing(14)
-
-        title = QLabel(tr("dashboard.today_title"), card)
-        title.setStyleSheet(
-            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H3}px;"
-            f" font-weight: {tokens.WEIGHT_BOLD};"
+        """今日小收获：只展示真实累计，不做扣分或断签。"""
+        card = QFrame(self)
+        card.setObjectName("HarvestCard")
+        card.setStyleSheet(
+            f"QFrame#HarvestCard {{ background-color: {tokens.CORAL};"
+            f" border: none; border-radius: 24px; }}"
         )
-        layout.addWidget(title)
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 5)
+        shadow.setColor(QColor(230, 109, 88, 36))
+        card.setGraphicsEffect(shadow)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(7)
+
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        title = QLabel(tr("dashboard.today_title"), card)
+        self._harvest_title_label = title
+        title.setStyleSheet(
+            "color: rgba(255, 255, 255, 0.88); font-size: 11px;"
+            " font-weight: 700; background: transparent;"
+        )
+        top.addWidget(title)
+        top.addStretch(1)
+        self._harvest_leaves = []
+        for color in (tokens.SUN, tokens.LAVENDER_DEEP, tokens.PRIMARY_SOFT, tokens.ACCENT_SOFT):
+            leaf = QLabel(card)
+            leaf.setFixedSize(10, 16)
+            leaf.setStyleSheet(
+                f"QLabel {{ background-color: rgba(255, 255, 255, 0.25);"
+                f" border-radius: 7px 2px 7px 2px; }}"
+            )
+            leaf._leaf_color = color  # type: ignore[attr-defined]
+            self._harvest_leaves.append(leaf)
+            top.addWidget(leaf)
+        layout.addLayout(top)
+
+        self._harvest_total = QLabel(tr("dashboard.harvest_total", count=0), card)
+        self._harvest_total.setStyleSheet(
+            "color: #FFFFFF; font-size: 19px; font-weight: 700; background: transparent;"
+        )
+        self._harvest_total.setWordWrap(True)
+        layout.addWidget(self._harvest_total)
+        note = QLabel(tr("dashboard.harvest_note"), card)
+        self._harvest_note_label = note
+        note.setWordWrap(True)
+        note.setStyleSheet(
+            "color: rgba(255, 255, 255, 0.82); font-size: 10px; background: transparent;"
+        )
+        layout.addWidget(note)
 
         row = QHBoxLayout()
-        row.setSpacing(10)
-        # 5 列：专注时长 / 眨眼 / 远眺 / 活动 / 长休
-        # 用 _break_count_label / _skipped_label / _natural_label 兼容
-        # 旧测试：分别映射"远眺 / 活动 / 长休"
-        self._active_tile = StatTile("⏱", tr("dashboard.stat_active"), "--",
-                                     tokens.RHYTHM_MOVE, card, icon_asset="icon_clock")
-        self._blink_tile = StatTile("👁", tr("dashboard.stat_blink_cues"), "0",
-                                    tokens.RHYTHM_BLINK, card, icon_asset="icon_blink")
-        # 远眺（远眺 = look_away，与 dashboard.rhythm_short 同义）
-        look_away = StatTile("🌿", tr("dashboard.rhythm_short"), "0",
-                             tokens.RHYTHM_LOOK, card, icon_asset="icon_lookaway")
-        # 活动
-        move_tile = StatTile("🚶", tr("dashboard.rhythm_move"), "0",
-                             tokens.RHYTHM_MOVE, card, icon_asset="icon_move")
-        # 长休
-        long_tile = StatTile("🧘", tr("dashboard.rhythm_long"), "0",
-                             tokens.RHYTHM_DEEP, card, icon_asset="icon_deep")
-        # 兼容旧属性
+        row.setSpacing(2)
+        self._active_tile = _HarvestStat(tr("dashboard.stat_active"), "--", card)
+        self._blink_tile = _HarvestStat(tr("dashboard.stat_blink_cues"), "0", card)
+        look_away = _HarvestStat(tr("dashboard.rhythm_short"), "0", card)
+        move_tile = _HarvestStat(tr("dashboard.rhythm_move"), "0", card)
+        long_tile = _HarvestStat(tr("dashboard.rhythm_long"), "0", card)
+        self._look_tile = look_away
+        self._move_tile = move_tile
+        self._long_tile = long_tile
         self._break_count_label = {"value": look_away._value}  # type: ignore[attr-defined]
         self._skipped_label = {"value": move_tile._value}  # type: ignore[attr-defined]
         self._natural_label = {"value": long_tile._value}  # type: ignore[attr-defined]
@@ -612,13 +805,29 @@ class Dashboard(QWidget):
             row.addWidget(tile, 1)
         layout.addLayout(row)
 
-        # 旧测试用 _progress_bar；保留但隐藏
-        self._progress_bar = QProgressBar(card)
-        self._progress_bar.setRange(0, 100)
-        self._progress_bar.setValue(0)
-        self._progress_bar.setVisible(False)
-        layout.addWidget(self._progress_bar)
+        self._water_btn = QPushButton(tr("dashboard.water_buddy"), card)
+        self._water_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._water_btn.setStyleSheet(
+            "QPushButton { color: #FFFFFF; background: rgba(255, 255, 255, 0.14);"
+            " border: 1px solid rgba(255, 255, 255, 0.42); border-radius: 12px;"
+            " padding: 6px 10px; font-size: 11px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(255, 255, 255, 0.22); }"
+            "QPushButton:disabled { color: rgba(255, 255, 255, 0.78); }"
+        )
+        self._water_btn.clicked.connect(self._on_water_buddy)
+        layout.addWidget(self._water_btn)
         return card
+
+    def _on_water_buddy(self) -> None:
+        """仅本次会话的轻反馈，不写入统计或设置。"""
+        if self._watered:
+            return
+        self._watered = True
+        if self._buddy_speech is not None:
+            self._buddy_speech.setText(tr("dashboard.buddy_watered_speech"))
+        if self._water_btn is not None:
+            self._water_btn.setText(tr("dashboard.watered"))
+            self._water_btn.setEnabled(False)
 
     # ------------------------------------------------------------------
     # ⑥ 休息倒计时卡（已并入"当前状态"，保留为软删占位）
@@ -765,6 +974,23 @@ class Dashboard(QWidget):
         self._uptime_label.setText(
             tr("dashboard.uptime_format", time=self._usage.format_duration(uptime))
         )
+        self._hero_greeting.setText(tr("dashboard.buddy_greeting"))
+        self._hero_wish.setText(
+            tr("dashboard.buddy_subtitle", time=self._usage.format_short_duration(active_seconds))
+        )
+        state_name = self._safe_get_state_name()
+        if self._buddy_description is not None:
+            self._buddy_description.setText(
+                tr("dashboard.buddy_paused_description")
+                if state_name == "PAUSED"
+                else tr("dashboard.buddy_description")
+            )
+        if self._buddy_speech is not None and not self._watered:
+            self._buddy_speech.setText(
+                tr("dashboard.buddy_paused_speech")
+                if state_name == "PAUSED"
+                else tr("dashboard.buddy_speech")
+            )
         self._refresh_rhythm()
         self._refresh_countdown(active_seconds)
         self._refresh_today_stats()
@@ -871,6 +1097,8 @@ class Dashboard(QWidget):
             if math.isfinite(remaining)
             else "--:--"
         )
+        if self._next_time_label is not None:
+            self._next_time_label.setText(self._countdown_label.text())
         state_name = self._safe_get_state_name()
         if state_name in ("SHORT_BREAK", "LONG_BREAK"):
             self._countdown_title.setText(tr("dashboard.break_in_progress"))
@@ -892,8 +1120,9 @@ class Dashboard(QWidget):
         if self._active_tile is not None:
             self._active_tile.set_value(self._usage.format_short_duration(active_seconds))
 
-        # 眨眼提示次数
-        blink_value = "0"
+        # 眨眼提示次数：优先读取独立引擎的实时统计；未接线时回退到
+        # UsageService 的今日摘要，避免首页与统计页对同一份数据给出不同结果。
+        blink_value = str(max(0, int(summary.get("blink_cues", 0))))
         if self._blink_stats is not None:
             try:
                 stats_result = self._blink_stats()
@@ -912,9 +1141,19 @@ class Dashboard(QWidget):
         look_away_count = int(summary.get("look_away_count", 0))
         deep_count = int(summary.get("deep_break_count", 0))
         move_count = int(summary.get("move_count", 0))
+        blink_count = int(blink_value)
         self._break_count_label["value"].setText(str(look_away_count))   # 远眺
         self._skipped_label["value"].setText(str(move_count))            # 活动
         self._natural_label["value"].setText(str(deep_count))            # 长休
+
+        total = max(0, blink_count + look_away_count + move_count + deep_count)
+        if self._harvest_total is not None:
+            self._harvest_total.setText(tr("dashboard.harvest_total", count=total))
+        for i, leaf in enumerate(self._harvest_leaves):
+            color = leaf._leaf_color if i < min(4, total) else "rgba(255, 255, 255, 0.25)"  # type: ignore[attr-defined]
+            leaf.setStyleSheet(
+                f"QLabel {{ background-color: {color}; border-radius: 7px 2px 7px 2px; }}"
+            )
 
     # ------------------------------------------------------------------
     # 容错辅助
@@ -987,7 +1226,11 @@ class Dashboard(QWidget):
     def retranslate_ui(self) -> None:
         """语言切换时刷新所有静态文本。"""
         if self._rhythm_title is not None:
-            self._rhythm_title.setText(tr("dashboard.rhythm_title"))
+            self._rhythm_title.setText(tr("dashboard.care_title"))
+        if self._care_subtitle is not None:
+            self._care_subtitle.setText(tr("dashboard.care_subtitle"))
+        if self._adjust_button is not None:
+            self._adjust_button.setText(tr("dashboard.adjust_plan"))
         for key, card in self._rhythm_widgets.items():
             title_map = {
                 "blink": tr("dashboard.rhythm_blink"),
@@ -996,9 +1239,40 @@ class Dashboard(QWidget):
                 "long": tr("dashboard.rhythm_long"),
             }
             card._title.setText(title_map.get(key, card._title.text()))  # type: ignore[attr-defined]
-        # Hero / 引言 / 快捷设置文案
-        self._hero_greeting.setText(tr("dashboard.hero_greeting"))
-        self._hero_wish.setText(tr("dashboard.hero_wish"))
+
+        self._hero_greeting.setText(tr("dashboard.buddy_greeting"))
+        if self._buddy_next_label is not None:
+            self._buddy_next_label.setText(tr("dashboard.buddy_next_label"))
+        if self._buddy_heading is not None:
+            self._buddy_heading.setText(tr("dashboard.buddy_title"))
+        if self._timer_suffix_label is not None:
+            self._timer_suffix_label.setText(tr("dashboard.timer_suffix"))
+        if self._buddy_speech is not None and self._watered:
+            self._buddy_speech.setText(tr("dashboard.buddy_watered_speech"))
+        if self._next_title_label is not None:
+            self._next_title_label.setText(tr("dashboard.next_title"))
+        if self._next_event_label is not None:
+            self._next_event_label.setText(tr("dashboard.next_event"))
+        if self._next_event_sub_label is not None:
+            self._next_event_sub_label.setText(tr("dashboard.next_event_sub"))
+        if self._next_note_label is not None:
+            self._next_note_label.setText(tr("dashboard.next_note"))
+        if self._harvest_title_label is not None:
+            self._harvest_title_label.setText(tr("dashboard.today_title"))
+        if self._harvest_note_label is not None:
+            self._harvest_note_label.setText(tr("dashboard.harvest_note"))
+        if self._water_btn is not None:
+            self._water_btn.setText(
+                tr("dashboard.watered") if self._watered else tr("dashboard.water_buddy")
+            )
+        if self._active_tile is not None:
+            self._active_tile.set_label(tr("dashboard.stat_active"))
+        if self._blink_tile is not None:
+            self._blink_tile.set_label(tr("dashboard.stat_blink_cues"))
+        self._look_tile.set_label(tr("dashboard.rhythm_short"))
+        self._move_tile.set_label(tr("dashboard.rhythm_move"))
+        self._long_tile.set_label(tr("dashboard.rhythm_long"))
+
         quick_labels = {
             "position": tr("dashboard.quick_position"),
             "intensity": tr("dashboard.quick_intensity"),
@@ -1008,10 +1282,9 @@ class Dashboard(QWidget):
         for key, entry in self._quick_tiles.items():
             if key in quick_labels:
                 entry.set_label(quick_labels[key])
-        # 状态文字
         self._refresh_status()
-        # 按钮文字
         self._break_btn.setText(tr("common.rest_now"))
         self._pause_btn.setText(tr("common.pause_30m"))
         self._reset_btn.setText(tr("dashboard.reset_timer"))
         self.refresh_quick_values()
+        self.update_display()

@@ -1,7 +1,7 @@
-"""EyeRest 全局 QSS（V0.6 暖色版）。
+"""EyeRest 全局 QSS（V0.7「芽芽陪伴」）。
 
-只写跨页通用的基础控件外观（QPushButton 默认态、QScrollBar、
-QGroupBox/QToolTip 等）。各页面特有外观写在各自模块内。
+只写跨页通用的基础控件外观（QScrollBar、QToolTip、托盘菜单等）。
+页面特有外观写在各自模块内。
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ QMenu::item {{
     color: {tokens.TEXT_PRIMARY};
 }}
 QMenu::item:selected {{
-    background-color: {tokens.PRIMARY_SOFT};
-    color: {tokens.PRIMARY_TEXT};
+    background-color: {tokens.LAVENDER};
+    color: {tokens.TEXT_PRIMARY};
 }}
 QMenu::separator {{
     height: 1px;

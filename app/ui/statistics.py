@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
     QTableWidget,
@@ -28,6 +27,7 @@ from PySide6.QtWidgets import (
 from app.i18n import get_translator, tr
 from app.services.statistics_service import StatisticsService
 from app.ui.theme import tokens
+from app.ui.theme.components import PrimaryButton, rgba
 from app.utils.logger import get_logger
 
 _log = get_logger(__name__)
@@ -176,10 +176,10 @@ class BarChartWidget(QWidget):
     ) -> None:
         """绘制 Y 轴网格线与刻度标签。"""
         # 背景
-        painter.fillRect(left, top, right - left, bottom - top, QColor("#fafafa"))
+        painter.fillRect(left, top, right - left, bottom - top, QColor(tokens.BG_SOFT))
 
-        grid_pen = QPen(QColor("#e0e0e0"), 1, Qt.PenStyle.DashLine)
-        label_pen = QPen(QColor("#888888"))
+        grid_pen = QPen(QColor(tokens.BORDER_SOFT), 1, Qt.PenStyle.DashLine)
+        label_pen = QPen(QColor(tokens.TEXT_MUTED))
         font = QFont()
         font.setPointSize(8)
         painter.setFont(font)
@@ -204,7 +204,7 @@ class BarChartWidget(QWidget):
             )
 
         # 轴线
-        axis_pen = QPen(QColor("#cccccc"), 1)
+        axis_pen = QPen(QColor(tokens.BORDER), 1)
         painter.setPen(axis_pen)
         painter.drawLine(left, top, left, bottom)
         painter.drawLine(left, bottom, right, bottom)
@@ -253,10 +253,10 @@ class BarChartWidget(QWidget):
                 x = int(start_x + (bar_width + bar_gap) * series_idx)
                 y = int(bottom - bar_height)
 
-                color = self._colors[series_idx] if series_idx < len(self._colors) else QColor("#888888")
+                color = self._colors[series_idx] if series_idx < len(self._colors) else QColor(tokens.TEXT_MUTED)
                 # 柱子圆角
                 path = QPainterPath()
-                path.addRoundedRect(x, y, bar_width, int(bar_height), 2, 2)
+                path.addRoundedRect(x, y, bar_width, int(bar_height), 3, 3)
                 painter.fillPath(path, color)
 
     def _draw_x_labels(
@@ -276,7 +276,7 @@ class BarChartWidget(QWidget):
         font = QFont()
         font.setPointSize(8)
         painter.setFont(font)
-        painter.setPen(QPen(QColor("#666666")))
+        painter.setPen(QPen(QColor(tokens.TEXT_SECONDARY)))
 
         for i, label in enumerate(self._labels):
             center = left + category_width * (i + 0.5)
@@ -300,8 +300,10 @@ class BarChartWidget(QWidget):
             if i >= len(self._colors):
                 break
             color = self._colors[i]
-            painter.fillRect(cursor_x, y, 12, 12, color)
-            painter.setPen(QPen(QColor("#555555")))
+            marker = QPainterPath()
+            marker.addRoundedRect(cursor_x, y, 12, 12, 3, 3)
+            painter.fillPath(marker, color)
+            painter.setPen(QPen(QColor(tokens.TEXT_SECONDARY)))
             painter.drawText(cursor_x + 16, y + 10, str(label))
             # 估算文字宽度后移动游标
             text_w = painter.fontMetrics().horizontalAdvance(str(label))
@@ -319,7 +321,7 @@ class BarChartWidget(QWidget):
             return QColor(color)
         if isinstance(color, tuple) and len(color) >= 3:
             return QColor(*color[:3])
-        return QColor("#888888")
+        return QColor(tokens.TEXT_MUTED)
 
     def _format_y_label(self, value: float) -> str:
         """格式化 Y 轴刻度标签。"""
@@ -393,6 +395,26 @@ class StatisticsPage(QWidget):
                 height: 0;
             }}
             QScrollBar:horizontal {{ height: 0; }}
+            QTableWidget {{
+                background-color: {tokens.BG_SURFACE};
+                alternate-background-color: {tokens.BG_SOFT};
+                border: 1px solid {tokens.BORDER_SOFT};
+                border-radius: {tokens.RADIUS_MD}px;
+                gridline-color: {tokens.BORDER_SOFT};
+                color: {tokens.TEXT_PRIMARY};
+                selection-background-color: {tokens.LAVENDER};
+                selection-color: {tokens.TEXT_PRIMARY};
+            }}
+            QHeaderView::section {{
+                background-color: {tokens.BG_SOFT};
+                color: {tokens.TEXT_SECONDARY};
+                border: none;
+                border-right: 1px solid {tokens.BORDER_SOFT};
+                border-bottom: 1px solid {tokens.BORDER_SOFT};
+                padding: 8px 6px;
+                font-weight: bold;
+            }}
+            QTableWidget::item {{ padding: 6px; }}
             """
         )
 
@@ -409,7 +431,7 @@ class StatisticsPage(QWidget):
         header_layout.addWidget(self._title_label)
         header_layout.addStretch(1)
 
-        self._refresh_btn = QPushButton(tr("stats.refresh"))
+        self._refresh_btn = PrimaryButton(tr("stats.refresh"))
         self._refresh_btn.setToolTip(tr("stats.refresh_tooltip"))
         self._refresh_btn.clicked.connect(self.refresh)
         header_layout.addWidget(self._refresh_btn)
@@ -439,7 +461,7 @@ class StatisticsPage(QWidget):
         self._usage_chart = BarChartWidget(
             data=[[0.0] * 7, [0.0] * 7],
             labels=[""] * 7,
-            colors=["#4CAF50", "#9E9E9E"],
+            colors=[tokens.PRIMARY, tokens.LAVENDER_TEXT],
             y_label="hours",
             legend_labels=[tr("stats.legend_active"), tr("stats.legend_idle")],
         )
@@ -451,7 +473,7 @@ class StatisticsPage(QWidget):
         self._break_chart = BarChartWidget(
             data=[[0] * 7, [0] * 7, [0] * 7],
             labels=[""] * 7,
-            colors=["#2196F3", "#9C27B0", "#F44336"],
+            colors=[tokens.INFO, tokens.LAVENDER_TEXT, tokens.CORAL],
             y_label="count",
             legend_labels=[
                 tr("stats.legend_short"),
@@ -490,7 +512,7 @@ class StatisticsPage(QWidget):
             QFrame {{
                 background-color: {tokens.BG_SURFACE};
                 border: 1px solid {tokens.BORDER_SOFT};
-                border-radius: {tokens.RADIUS_MD}px;
+                border-radius: {tokens.RADIUS_LG}px;
             }}
             """
         )
@@ -515,10 +537,10 @@ class StatisticsPage(QWidget):
                 item.widget().deleteLater()
 
         cards_config = [
-            ("stats.card_active", "0h 0m", "#4CAF50"),
-            ("stats.card_breaks", "0", "#2196F3"),
-            ("stats.card_skipped", "0", "#F44336"),
-            ("stats.card_avg_work", "0m", "#9C27B0"),
+            ("stats.card_active", "0h 0m", tokens.PRIMARY),
+            ("stats.card_breaks", "0", tokens.INFO),
+            ("stats.card_skipped", "0", tokens.CORAL),
+            ("stats.card_avg_work", "0m", tokens.LAVENDER_TEXT),
         ]
 
         self._card_values: list[QLabel] = []
@@ -534,10 +556,9 @@ class StatisticsPage(QWidget):
         card.setStyleSheet(
             f"""
             QFrame {{
-                background-color: {tokens.BG_SURFACE};
-                border: 1px solid {tokens.BORDER_SOFT};
-                border-left: 4px solid {accent_color};
-                border-radius: {tokens.RADIUS_MD}px;
+                background-color: {rgba(accent_color, 0.10)};
+                border: 1px solid {rgba(accent_color, 0.22)};
+                border-radius: {tokens.RADIUS_LG}px;
             }}
             """
         )
@@ -552,8 +573,13 @@ class StatisticsPage(QWidget):
         layout.addWidget(title_label)
 
         value_label = QLabel(value)
+        value_color = {
+            tokens.PRIMARY: tokens.PRIMARY_TEXT,
+            tokens.INFO: tokens.INFO_DEEP,
+            tokens.CORAL: tokens.CORAL_DEEP,
+        }.get(accent_color, accent_color)
         value_label.setStyleSheet(
-            f"font-size: 22px; font-weight: bold; color: {accent_color}; background: transparent; border: none;"
+            f"font-size: 22px; font-weight: bold; color: {value_color}; background: transparent; border: none;"
         )
         layout.addWidget(value_label)
 
@@ -616,7 +642,7 @@ class StatisticsPage(QWidget):
         self._usage_chart.set_data(
             data=[active_hours, idle_hours],
             labels=labels,
-            colors=["#4CAF50", "#9E9E9E"],
+            colors=[tokens.PRIMARY, tokens.LAVENDER_TEXT],
             legend_labels=[tr("stats.legend_active"), tr("stats.legend_idle")],
         )
 
@@ -630,7 +656,7 @@ class StatisticsPage(QWidget):
         self._break_chart.set_data(
             data=[short, long_, skipped],
             labels=labels,
-            colors=["#2196F3", "#9C27B0", "#F44336"],
+            colors=[tokens.INFO, tokens.LAVENDER_TEXT, tokens.CORAL],
             legend_labels=[
                 tr("stats.legend_short"),
                 tr("stats.legend_long"),

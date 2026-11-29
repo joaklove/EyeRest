@@ -490,7 +490,7 @@ class SettingsPage(QWidget):
         self._preview_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._preview_button.setStyleSheet(
             f"QPushButton {{ background-color: {tokens.BG_SOFT}; color: {tokens.TEXT_PRIMARY}; "
-            f"border: 1px solid {tokens.BORDER}; border-radius: 6px; "
+            f"border: 1px solid {tokens.BORDER}; border-radius: {tokens.RADIUS_MD}px; "
             f"padding: 4px 14px; font-size: 12px; }}"
             f"QPushButton:hover {{ background-color: {tokens.PRIMARY_SOFT}; border-color: {tokens.PRIMARY}; }}"
             f"QPushButton:disabled {{ color: {tokens.TEXT_DISABLED}; border-color: {tokens.BORDER_SOFT}; }}"
@@ -842,13 +842,13 @@ QScrollBar::handle:vertical:hover {{ background: {tokens.TEXT_MUTED}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar:horizontal {{ height: 0; }}
 QCheckBox {{ spacing: 10px; font-size: {tokens.BODY}px; color: {tokens.TEXT_PRIMARY}; padding: 4px 0; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px;
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px;
     border: 1.5px solid {tokens.BORDER}; background-color: {tokens.BG_SURFACE}; }}
 QCheckBox::indicator:checked {{ background-color: {tokens.PRIMARY}; border-color: {tokens.PRIMARY};
     image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMiAxMiI+PHBvbHlsaW5lIHBvaW50cz0iMiw2IDUsOSAxMCwzIiBzdHlsZT0iZmlsbDpub25lO3N0cm9rZToiI2ZmZmZmZjtzdHJva2Utd2lkdGg6IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==); }}
 QCheckBox:disabled {{ color: {tokens.TEXT_DISABLED}; }}
 QCheckBox::indicator:disabled {{ background-color: {tokens.BG_SOFT}; border-color: {tokens.BORDER_SOFT}; }}
-QComboBox {{ padding: 6px 10px; border: 1px solid {tokens.BORDER}; border-radius: 8px;
+QComboBox {{ padding: 6px 10px; border: 1px solid {tokens.BORDER}; border-radius: {tokens.RADIUS_MD}px;
     font-size: {tokens.BODY}px; background-color: {tokens.BG_SURFACE}; min-height: 20px; color: {tokens.TEXT_PRIMARY}; }}
 QComboBox:disabled {{ background-color: {tokens.BG_SOFT}; color: {tokens.TEXT_DISABLED}; }}
 QComboBox QAbstractItemView {{
@@ -858,7 +858,7 @@ QComboBox QAbstractItemView {{
     selection-color: {tokens.PRIMARY_TEXT};
     padding: 4px;
 }}
-QSpinBox {{ padding: 4px 10px; border: 1px solid {tokens.BORDER}; border-radius: 8px;
+QSpinBox {{ padding: 4px 10px; border: 1px solid {tokens.BORDER}; border-radius: {tokens.RADIUS_MD}px;
     font-size: {tokens.BODY}px; background-color: {tokens.BG_SURFACE}; min-height: 28px; color: {tokens.TEXT_PRIMARY}; }}
 QSpinBox:focus {{ border-color: {tokens.PRIMARY}; }}
 QSlider::groove:horizontal {{ height: 4px; background: {tokens.BG_SOFT}; border-radius: 2px; }}

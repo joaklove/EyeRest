@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
 from app.config import defaults
 from app.core.clock import Clock, default_clock
 from app.i18n.translator import tr
+from app.ui.theme import assets, tokens
+from app.ui.theme.components import rgba
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -50,8 +52,8 @@ class CircularProgress(QWidget):
         super().__init__(parent)
         self._value: int = 0
         self._maximum: int = 1
-        self._ring_color = QColor(255, 255, 255, 60)
-        self._progress_color = QColor(64, 156, 255)
+        self._ring_color = QColor(tokens.PRIMARY_SOFT)
+        self._progress_color = QColor(tokens.PRIMARY_TEXT)
         self.setMinimumSize(200, 200)
 
     def set_range(self, maximum: int) -> None:
@@ -102,7 +104,7 @@ class CircularProgress(QWidget):
             painter.drawArc(rect, start_angle, span_angle)
 
         # 中心倒计时数字
-        painter.setPen(QColor(255, 255, 255))
+        painter.setPen(QColor(tokens.TEXT_PRIMARY))
         font = QFont()
         font.setPointSize(32)
         font.setBold(True)
@@ -203,42 +205,51 @@ class BreakWindow(QWidget):
         card = QFrame(self)
         card.setObjectName("breakCard")
         card.setStyleSheet(
-            """
-            QFrame#breakCard {
-                background-color: rgba(30, 30, 40, 235);
-                border-radius: 20px;
-                border: 1px solid rgba(255, 255, 255, 40);
-            }
-            QLabel { color: #ffffff; background: transparent; }
-            QPushButton {
-                background-color: rgba(255, 255, 255, 25);
-                color: #ffffff;
-                border: 1px solid rgba(255, 255, 255, 60);
-                border-radius: 8px;
+            f"""
+            QFrame#breakCard {{
+                background-color: {tokens.BG_SURFACE};
+                border-radius: {tokens.RADIUS_XL}px;
+                border: 1px solid {rgba(tokens.LAVENDER_DEEP, 0.72)};
+            }}
+            QLabel {{ color: {tokens.TEXT_PRIMARY}; background: transparent; }}
+            QPushButton {{
+                background-color: {tokens.BG_SOFT};
+                color: {tokens.TEXT_PRIMARY};
+                border: 1px solid {tokens.BORDER};
+                border-radius: {tokens.RADIUS_BUTTON}px;
                 padding: 8px 20px;
+                min-height: 38px;
                 font-size: 14px;
-            }
-            QPushButton:hover { background-color: rgba(255, 255, 255, 40); }
-            QPushButton:pressed { background-color: rgba(255, 255, 255, 15); }
+            }}
+            QPushButton:hover {{ background-color: {tokens.LAVENDER}; border-color: {tokens.LAVENDER_TEXT}; }}
+            QPushButton:pressed {{ background-color: {tokens.LAVENDER_DEEP}; }}
+            QPushButton#skipButton {{
+                background-color: {tokens.CORAL};
+                color: {tokens.TEXT_INVERTED};
+                border: none;
+            }}
+            QPushButton#skipButton:hover {{ background-color: {tokens.CORAL_DEEP}; }}
+            QPushButton#skipButton:pressed {{ background-color: {tokens.CORAL_DEEP}; }}
+            QPushButton:focus {{ border: 2px solid {tokens.CORAL_DEEP}; }}
             """
         )
         # 阴影效果
         shadow = QGraphicsDropShadowEffect(card)
         shadow.setBlurRadius(40)
         shadow.setOffset(0, 8)
-        shadow.setColor(QColor(0, 0, 0, 180))
+        shadow_color = QColor(tokens.TEXT_PRIMARY)
+        shadow_color.setAlpha(90)
+        shadow.setColor(shadow_color)
         card.setGraphicsEffect(shadow)
 
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(48, 40, 48, 32)
         card_layout.setSpacing(16)
 
-        # 顶部眼睛插画（与主界面同一套品牌资产）
+        # 顶部伙伴插画（与主界面同一套品牌资产）
         eye_icon = QLabel(card)
         eye_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from app.ui.theme import assets as _assets
-
-        eye_icon.setPixmap(_assets.pixmap("hero_eye", 64))
+        eye_icon.setPixmap(assets.pixmap("sprout_buddy", 64))
         card_layout.addWidget(eye_icon)
 
         # 标题
@@ -263,7 +274,8 @@ class BreakWindow(QWidget):
         self._subtitle_label = QLabel(tr(subtitle_key), card)
         subtitle = self._subtitle_label
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle.setStyleSheet("font-size: 14px; color: #cccccc;")
+        subtitle.setWordWrap(True)
+        subtitle.setStyleSheet(f"font-size: 14px; color: {tokens.TEXT_SECONDARY};")
         card_layout.addWidget(subtitle)
 
         # 圆形进度条（含倒计时数字）
@@ -275,7 +287,7 @@ class BreakWindow(QWidget):
         # 延迟次数提示
         self.postpone_hint = QLabel("", card)
         self.postpone_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.postpone_hint.setStyleSheet("font-size: 12px; color: #999999;")
+        self.postpone_hint.setStyleSheet(f"font-size: 12px; color: {tokens.TEXT_MUTED};")
         card_layout.addWidget(self.postpone_hint)
 
         # 底部按钮行
@@ -286,10 +298,12 @@ class BreakWindow(QWidget):
         self.postpone_button = QPushButton(
             tr("common.postpone_minutes", minutes=self.postpone_duration // 60), card
         )
+        self.postpone_button.setObjectName("postponeButton")
         self.postpone_button.clicked.connect(self._on_postpone)
         button_row.addWidget(self.postpone_button)
 
         self.skip_button = QPushButton(tr("common.skip"), card)
+        self.skip_button.setObjectName("skipButton")
         self.skip_button.clicked.connect(self._on_skip)
         button_row.addWidget(self.skip_button)
 
@@ -451,7 +465,9 @@ class BreakWindow(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         """绘制半透明遮罩。"""
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 178))  # rgba(0,0,0,0.7)
+        scrim = QColor(tokens.TEXT_PRIMARY)
+        scrim.setAlpha(168)
+        painter.fillRect(self.rect(), scrim)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
         """ESC 键跳过。"""
@@ -535,28 +551,40 @@ class BreakWarningPopup(QWidget):
         card = QFrame(self)
         card.setObjectName("warningCard")
         card.setStyleSheet(
-            """
-            QFrame#warningCard {
-                background-color: rgba(40, 40, 55, 245);
-                border-radius: 14px;
-                border: 1px solid rgba(255, 255, 255, 40);
-            }
-            QLabel { color: #ffffff; background: transparent; }
-            QPushButton {
-                background-color: rgba(255, 255, 255, 25);
-                color: #ffffff;
-                border: 1px solid rgba(255, 255, 255, 60);
-                border-radius: 6px;
+            f"""
+            QFrame#warningCard {{
+                background-color: {tokens.BG_SURFACE};
+                border-radius: {tokens.RADIUS_LG}px;
+                border: 1px solid {rgba(tokens.LAVENDER_DEEP, 0.72)};
+            }}
+            QLabel {{ color: {tokens.TEXT_PRIMARY}; background: transparent; }}
+            QPushButton {{
+                background-color: {tokens.BG_SOFT};
+                color: {tokens.TEXT_PRIMARY};
+                border: 1px solid {tokens.BORDER};
+                border-radius: {tokens.RADIUS_BUTTON}px;
                 padding: 6px 16px;
+                min-height: 34px;
                 font-size: 13px;
-            }
-            QPushButton:hover { background-color: rgba(255, 255, 255, 40); }
+            }}
+            QPushButton:hover {{ background-color: {tokens.LAVENDER}; border-color: {tokens.LAVENDER_TEXT}; }}
+            QPushButton:pressed {{ background-color: {tokens.LAVENDER_DEEP}; }}
+            QPushButton#acceptButton {{
+                background-color: {tokens.CORAL};
+                color: {tokens.TEXT_INVERTED};
+                border: none;
+            }}
+            QPushButton#acceptButton:hover {{ background-color: {tokens.CORAL_DEEP}; }}
+            QPushButton#acceptButton:pressed {{ background-color: {tokens.CORAL_DEEP}; }}
+            QPushButton:focus {{ border: 2px solid {tokens.CORAL_DEEP}; }}
             """
         )
         shadow = QGraphicsDropShadowEffect(card)
         shadow.setBlurRadius(30)
         shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 160))
+        shadow_color = QColor(tokens.TEXT_PRIMARY)
+        shadow_color.setAlpha(80)
+        shadow.setColor(shadow_color)
         card.setGraphicsEffect(shadow)
 
         card_layout = QVBoxLayout(card)
@@ -578,11 +606,14 @@ class BreakWarningPopup(QWidget):
         )
         self._subtitle_label = QLabel(tr(subtitle_key), card)
         subtitle = self._subtitle_label
-        subtitle.setStyleSheet("font-size: 13px; color: #cccccc;")
+        subtitle.setWordWrap(True)
+        subtitle.setStyleSheet(f"font-size: 13px; color: {tokens.TEXT_SECONDARY};")
         card_layout.addWidget(subtitle)
 
         self.countdown_label = QLabel(tr("break.warning_countdown", seconds=self.remaining), card)
-        self.countdown_label.setStyleSheet("font-size: 22px; font-weight: bold; color: #409cff;")
+        self.countdown_label.setStyleSheet(
+            f"font-size: 22px; font-weight: bold; color: {tokens.CORAL_DEEP};"
+        )
         self.countdown_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         card_layout.addWidget(self.countdown_label)
 
@@ -595,14 +626,15 @@ class BreakWarningPopup(QWidget):
         button_row.addWidget(self.postpone_button)
 
         self.accept_button = QPushButton(tr("common.rest_now"), card)
+        self.accept_button.setObjectName("acceptButton")
         self.accept_button.clicked.connect(self._on_accept)
         button_row.addWidget(self.accept_button)
 
         card_layout.addLayout(button_row)
         layout.addWidget(card)
 
-        # 固定窗口尺寸并居中
-        self.setFixedSize(320, 200)
+        # 固定窗口尺寸并居中（中英文都留足一行文案与按钮空间）
+        self.setFixedSize(360, 220)
 
     def configure(
         self,

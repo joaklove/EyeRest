@@ -23,6 +23,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from app.services.statistics_service import StatisticsService  # noqa: E402
 from app.services.stats_store import StatsStore  # noqa: E402
 from app.ui.statistics import BarChartWidget, StatisticsPage  # noqa: E402
+from app.ui.theme import tokens  # noqa: E402
+from app.ui.theme.components import rgba  # noqa: E402
 
 
 class TestStatisticsService(unittest.TestCase):
@@ -313,6 +315,23 @@ class TestStatisticsPage(unittest.TestCase):
         self.assertTrue(hasattr(self.page, "_table"))
         self.assertTrue(hasattr(self.page, "_card_values"))
         self.assertEqual(len(self.page._card_values), 4)
+
+    def test_garden_chart_and_summary_palette(self) -> None:
+        self.page = StatisticsPage(self.service)
+        self.assertEqual(
+            [color.name().lower() for color in self.page._usage_chart._colors],
+            [tokens.PRIMARY.lower(), tokens.LAVENDER_TEXT.lower()],
+        )
+        self.assertEqual(
+            [color.name().lower() for color in self.page._break_chart._colors],
+            [tokens.INFO.lower(), tokens.LAVENDER_TEXT.lower(), tokens.CORAL.lower()],
+        )
+        self.assertIn(tokens.BG_SURFACE, self.page.styleSheet())
+        first_card = self.page._cards_layout.itemAt(0).widget()
+        self.assertIsNotNone(first_card)
+        assert first_card is not None
+        self.assertIn(rgba(tokens.PRIMARY, 0.10), first_card.styleSheet())
+        self.assertIn(tokens.PRIMARY_TEXT, self.page._card_values[0].styleSheet())
 
     def test_page_refresh(self) -> None:
         """刷新按钮能正常工作。"""

@@ -20,7 +20,13 @@ from app.ui.theme import tokens
 ROOT = Path(__file__).resolve().parents[1]
 
 #: 历史上出现过、已改为 token 驱动的硬编码色，不得重新出现
-LEGACY_LITERALS = ("#1976d2", "#1565c0", "#eaf4ff", "rgba(120, 124, 134")
+LEGACY_LITERALS = (
+    "#1976d2", "#1565c0", "#eaf4ff", "rgba(120, 124, 134",
+    "#4CAF50", "#9E9E9E", "#2196F3", "#9C27B0", "#F44336",
+    "#fafafa", "#e0e0e0", "#888888", "#666666", "#555555",
+    "#cccccc", "#999999", "#409cff", "#26AE89",
+    "#4A90E2", "#357ABD", "#2C3E50",
+)
 
 
 class TestOverlayPalette(unittest.TestCase):
@@ -121,12 +127,38 @@ class TestButtonGeometry(unittest.TestCase):
         因为同为 ``border-radius`` 的组合框、滑块、小尺寸"试听"胶囊本来
         就有各自的合法取值，用文本扫描会误判。
         """
-        for rel in ("app/ui/position_editor.py", "app/ui/settings.py"):
+        for rel in (
+            "app/ui/position_editor.py",
+            "app/ui/settings.py",
+            "app/ui/break_window.py",
+            "app/ui/statistics.py",
+            "app/ui/tray.py",
+            "app/assets/icons/eyerest.svg",
+        ):
             src = (ROOT / rel).read_text(encoding="utf-8")
             for literal in LEGACY_LITERALS:
                 self.assertNotIn(
                     literal, src, f"{rel} 残留硬编码 {literal}，应改为 token"
                 )
+
+
+class TestGardenPalette(unittest.TestCase):
+    """V0.7 芽芽陪伴配色与品牌资产守卫。"""
+
+    def test_semantic_roles_are_distinct(self) -> None:
+        self.assertEqual(tokens.BG_CANVAS, "#E9E2FF")
+        self.assertEqual(tokens.BG_SURFACE, "#FFFDF7")
+        self.assertEqual(tokens.ACCENT, tokens.CORAL)
+        self.assertNotEqual(tokens.PRIMARY, tokens.ACCENT)
+
+    def test_sprout_asset_uses_garden_palette(self) -> None:
+        source = (
+            ROOT / "app/assets/illustrations/sprout_buddy.svg"
+        ).read_text(encoding="utf-8")
+        self.assertIn('viewBox="0 0 240 290"', source)
+        self.assertIn("#69b99b", source)
+        self.assertIn("#ff8f78", source)
+        self.assertIn("#fffdf7", source)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>EyeRest · 夜航效率</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1116;
+      --panel: #111a21;
+      --panel-2: #15212a;
+      --line: #24323d;
+      --line-soft: #1a2832;
+      --text: #e6f1f4;
+      --muted: #7f939f;
+      --cyan: #67e8d1;
+      --cyan-dim: #173c3b;
+      --blue: #78b6ff;
+      --amber: #f0c479;
+      --violet: #b69cff;
+      --red: #ff7f86;
+      --radius: 16px;
+      --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      --sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+    body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 85% 0%, rgba(103,232,209,.035), transparent 30rem); }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+    .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+    .shell { position: relative; z-index: 1; display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { position: sticky; top: 0; height: 100vh; padding: 28px 18px 22px; background: rgba(11,17,22,.94); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px; }
+    .brand-symbol { width: 35px; height: 35px; display: grid; place-items: center; color: #071414; background: var(--cyan); clip-path: polygon(0 0, 82% 0, 100% 18%, 100% 100%, 18% 100%, 0 82%); }
+    .brand-symbol .icon { width: 22px; height: 22px; stroke-width: 2; }
+    .brand strong { font-size: 17px; letter-spacing: -.03em; }
+    .brand small { display: block; margin-top: 2px; color: var(--muted); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; }
+    .workspace-tag { margin: 27px 7px 10px; color: #708897; font: 9px var(--mono); letter-spacing: .16em; }
+    .nav { display: grid; gap: 4px; }
+    .nav-btn { position: relative; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 10px; padding: 11px 12px; display: flex; align-items: center; gap: 11px; text-align: left; font-size: 12px; transition: .18s; }
+    .nav-btn:hover { background: var(--panel); color: var(--text); }
+    .nav-btn.active { color: var(--cyan); background: var(--cyan-dim); border-color: #24514e; }
+    .nav-btn.active::after { content: ""; position: absolute; right: 10px; width: 5px; height: 5px; background: var(--cyan); border-radius: 50%; box-shadow: 0 0 10px var(--cyan); }
+    .nav-btn kbd { margin-left: auto; color: #49616f; font: 9px var(--mono); }
+    .nav-btn.active kbd { color: #69a89e; }
+    .side-divider { height: 1px; background: var(--line); margin: 22px 8px; }
+    .side-section-title { color: #708897; font: 9px var(--mono); letter-spacing: .16em; margin: 0 8px 12px; }
+    .mini-status { display: grid; gap: 13px; padding: 0 9px; }
+    .mini-status-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 10px; }
+    .mini-status-row b { color: var(--text); font: 10px var(--mono); }
+    .side-bottom { margin-top: auto; }
+    .session-card { padding: 14px; border-radius: 12px; background: linear-gradient(135deg, #152a2d, #111a21); border: 1px solid #24413f; }
+    .session-card small { color: var(--cyan); font: 9px var(--mono); letter-spacing: .1em; }
+    .session-card strong { display: block; margin-top: 7px; font-size: 12px; }
+    .session-card p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .version { margin: 18px 8px 0; color: #425866; font: 9px var(--mono); }
+    .main { min-width: 0; padding: 25px clamp(20px, 3.4vw, 46px) 42px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+    .breadcrumb { color: #708897; font: 10px var(--mono); letter-spacing: .08em; }
+    .breadcrumb b { color: var(--cyan); font-weight: 500; }
+    .topbar h1 { margin: 7px 0 0; font-size: 23px; letter-spacing: -.03em; }
+    .top-actions { display: flex; align-items: center; gap: 9px; }
+    .btn { border: 1px solid var(--line); color: var(--text); background: var(--panel); border-radius: 10px; min-height: 38px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 11px; transition: .18s; }
+    .btn:hover { border-color: #415766; background: var(--panel-2); }
+    .btn.primary { color: #061b18; background: var(--cyan); border-color: var(--cyan); font-weight: 750; }
+    .btn.primary:hover { background: #9af4e2; box-shadow: 0 0 20px rgba(103,232,209,.14); }
+    .btn .icon { width: 15px; height: 15px; }
+    .live-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; color: var(--cyan); background: rgba(103,232,209,.06); border: 1px solid #23433f; border-radius: 8px; font: 9px var(--mono); letter-spacing: .08em; }
+    .live-dot { width: 5px; height: 5px; background: var(--cyan); border-radius: 50%; box-shadow: 0 0 8px var(--cyan); animation: pulse 2s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+    body[data-paused="true"] .live-pill { color: var(--amber); border-color: #4a3d28; background: rgba(240,196,121,.05); }
+    body[data-paused="true"] .live-dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: none; }
+    .page { display: none; animation: rise .25s ease both; }
+    .page.active { display: block; }
+    @keyframes rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+    .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(290px, .6fr); gap: 14px; }
+    .panel { min-width: 0; background: linear-gradient(180deg, rgba(20,31,40,.96), rgba(15,25,32,.96)); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .panel-kicker { color: #708897; font: 9px var(--mono); letter-spacing: .14em; }
+    .panel h2, .panel h3 { margin: 6px 0 0; font-size: 14px; letter-spacing: -.01em; }
+    .panel-meta { color: var(--muted); font: 9px var(--mono); }
+    .focus-panel { position: relative; overflow: hidden; min-height: 285px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 22px; background: radial-gradient(circle at 88% 24%, rgba(103,232,209,.08), transparent 18rem), linear-gradient(135deg, #132128, #0e171e); }
+    .focus-copy { position: relative; z-index: 1; }
+    .focus-label { display: inline-flex; gap: 7px; align-items: center; color: var(--cyan); font: 9px var(--mono); letter-spacing: .12em; }
+    .focus-copy h2 { margin: 18px 0 8px; font-size: clamp(26px, 3.8vw, 42px); line-height: 1.15; letter-spacing: -.05em; }
+    .focus-copy h2 span { color: var(--muted); font-weight: 400; }
+    .focus-copy p { max-width: 440px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
+    .focus-stats { display: flex; gap: 24px; margin-top: 24px; }
+    .focus-stat span { display: block; color: #5d7887; font: 9px var(--mono); }
+    .focus-stat strong { display: block; margin-top: 6px; font: 17px var(--mono); color: var(--text); }
+    .timer-orb { --angle: 281deg; width: 164px; height: 164px; border-radius: 50%; padding: 2px; background: conic-gradient(var(--cyan) 0 var(--angle), #25333d var(--angle)); display: grid; place-items: center; position: relative; box-shadow: 0 0 50px rgba(103,232,209,.05); }
+    .timer-orb::before { content: ""; position: absolute; inset: 12px; border: 1px dashed #2c3d47; border-radius: 50%; }
+    .timer-inner { width: 100%; height: 100%; border-radius: 50%; background: #0f1a21; display: grid; place-content: center; text-align: center; position: relative; z-index: 1; }
+    .timer-inner strong { font: 31px var(--mono); letter-spacing: -.07em; font-variant-numeric: tabular-nums; }
+    .timer-inner span { display: block; margin-top: 7px; color: var(--muted); font: 9px var(--mono); letter-spacing: .08em; }
+    .event-panel { display: flex; flex-direction: column; }
+    .event-list { display: grid; gap: 0; margin-top: 16px; }
+    .event { display: grid; grid-template-columns: 38px 8px 1fr auto; gap: 10px; align-items: center; min-height: 58px; position: relative; }
+    .event:not(:last-child)::after { content: ""; position: absolute; left: 46px; top: 43px; bottom: -15px; width: 1px; background: var(--line); }
+    .event-time { color: #708897; font: 9px var(--mono); }
+    .event-dot { width: 7px; height: 7px; border-radius: 2px; background: var(--blue); box-shadow: 0 0 9px rgba(120,182,255,.3); z-index: 1; }
+    .event.move .event-dot { background: var(--amber); box-shadow: 0 0 9px rgba(240,196,121,.25); }
+    .event.deep .event-dot { background: var(--violet); box-shadow: 0 0 9px rgba(182,156,255,.25); }
+    .event strong { display: block; font-size: 11px; }
+    .event small { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; }
+    .event-state { color: #708897; font: 8px var(--mono); }
+    .event-state.done { color: var(--cyan); }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+    .metric { padding: 17px; border-radius: 13px; background: var(--panel); border: 1px solid var(--line); }
+    .metric-top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 10px; }
+    .metric-top .icon { width: 15px; height: 15px; color: var(--cyan); }
+    .metric strong { display: block; margin: 13px 0 5px; font: 24px var(--mono); letter-spacing: -.06em; }
+    .metric small { color: #708897; font: 9px var(--mono); }
+    .metric small em { color: var(--cyan); font-style: normal; }
+    .lower-grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 14px; margin-top: 14px; }
+    .timeline-chart { position: relative; height: 145px; margin-top: 18px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; }
+    .timeline-chart::before { content: ""; position: absolute; left: 0; right: 0; top: 33%; border-top: 1px dashed #26343e; }
+    .chart-col { display: flex; height: 100%; align-items: end; justify-content: center; position: relative; }
+    .chart-bar { width: min(20px, 70%); min-height: 6px; background: #214c4b; border-top: 2px solid var(--cyan); border-radius: 3px 3px 0 0; opacity: .85; }
+    .chart-col:nth-child(3n) .chart-bar { background: #203d52; border-color: var(--blue); }
+    .chart-col:nth-child(4n) .chart-bar { background: #3b3525; border-color: var(--amber); }
+    .chart-col span { position: absolute; bottom: -17px; color: #4d6473; font: 8px var(--mono); }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line-soft); }
+    .toggle-row:last-child { border-bottom: 0; }
+    .toggle-row strong { display: block; font-size: 10px; }
+    .toggle-row small { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; }
+    .switch { width: 32px; height: 18px; padding: 3px; border: 1px solid #344550; border-radius: 5px; background: #17232b; }
+    .switch::after { content: ""; display: block; width: 10px; height: 10px; border-radius: 2px; background: #617581; transition: .18s; }
+    .switch[aria-checked="true"] { background: var(--cyan-dim); border-color: #2c615b; }
+    .switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--cyan); }
+    .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .segmented button { border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--muted); padding: 6px 9px; font: 9px var(--mono); }
+    .segmented button:last-child { border-right: 0; }
+    .segmented button.active { color: var(--cyan); background: var(--cyan-dim); }
+    .table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 10px; }
+    .table th { color: #708897; font: 9px var(--mono); text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+    .table td { padding: 14px 8px; border-bottom: 1px solid var(--line-soft); color: #a7bac4; }
+    .table tr:last-child td { border-bottom: 0; }
+    .tag { display: inline-flex; padding: 4px 7px; border-radius: 5px; background: #183432; color: var(--cyan); font: 8px var(--mono); }
+    .tag.amber { background: #352f21; color: var(--amber); }
+    .tag.violet { background: #2b2740; color: var(--violet); }
+    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+    .setting-row:last-child { border-bottom: 0; }
+    .setting-row strong { display: block; font-size: 11px; }
+    .setting-row small { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; }
+    .range-block { padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+    .range-block:last-child { border-bottom: 0; }
+    .range-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 11px; }
+    .range-top output { color: var(--cyan); font: 11px var(--mono); }
+    input[type="range"] { width: 100%; margin: 14px 0 2px; accent-color: var(--cyan); }
+    .command-bar { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid #29423f; border-radius: 11px; background: #10201f; margin-bottom: 14px; }
+    .command-bar .icon { color: var(--cyan); width: 16px; height: 16px; }
+    .command-bar input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 11px; }
+    .command-bar input::placeholder { color: #56716f; }
+    .command-bar kbd { color: #5f7a78; font: 9px var(--mono); }
+    .ux-button { position: fixed; right: 24px; bottom: 24px; z-index: 30; border: 1px solid #35665f; background: #112421; color: var(--cyan); border-radius: 10px; padding: 11px 14px; display: flex; align-items: center; gap: 8px; font: 10px var(--mono); box-shadow: 0 10px 34px rgba(0,0,0,.35); }
+    .ux-button .icon { width: 15px; height: 15px; }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(2,7,10,.76); backdrop-filter: blur(8px); display: none; place-items: center; padding: 24px; }
+    .modal-backdrop.open { display: grid; }
+    .modal { width: min(660px, 100%); max-height: min(780px, 90vh); overflow: auto; padding: 26px; border: 1px solid #2c424d; border-radius: 18px; background: #101a21; box-shadow: 0 32px 100px rgba(0,0,0,.55); }
+    .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 18px; }
+    .modal-kicker { color: var(--cyan); font: 9px var(--mono); letter-spacing: .15em; }
+    .modal h2 { margin: 8px 0 0; font-size: 24px; letter-spacing: -.04em; }
+    .close-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: transparent; }
+    .ux-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+    .ux-item { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #121e26; }
+    .ux-item b { color: var(--cyan); font: 9px var(--mono); }
+    .ux-item strong { display: block; margin-top: 9px; font-size: 12px; }
+    .ux-item p { margin: 6px 0 0; color: var(--muted); font-size: 10px; line-height: 1.75; }
+    .shortcut-list { display: grid; gap: 9px; margin-top: 20px; }
+    .shortcut { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); color: var(--muted); font-size: 10px; }
+    .shortcut kbd { color: var(--text); font: 9px var(--mono); border: 1px solid #344955; border-bottom-width: 2px; border-radius: 5px; padding: 4px 7px; }
+    .break-overlay { position: fixed; inset: 0; z-index: 90; display: none; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 40%, #143330, #07100f 65%); color: var(--text); }
+    .break-overlay.open { display: grid; animation: fade .3s ease both; }
+    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    .break-box { width: min(600px, 100%); text-align: center; }
+    .break-hud { width: 84px; height: 84px; margin: 0 auto 26px; border: 1px solid #2e5b55; border-radius: 24px; display: grid; place-items: center; color: var(--cyan); background: rgba(103,232,209,.04); box-shadow: inset 0 0 26px rgba(103,232,209,.05), 0 0 44px rgba(103,232,209,.06); }
+    .break-hud .icon { width: 43px; height: 43px; }
+    .break-overline { color: #5f8b82; font: 9px var(--mono); letter-spacing: .2em; }
+    .break-box h2 { margin: 11px 0 9px; font-size: 30px; letter-spacing: -.04em; }
+    .break-box p { margin: 0; color: var(--muted); font-size: 11px; }
+    .break-count { margin: 34px 0 15px; color: var(--cyan); font: clamp(74px, 12vw, 112px) var(--mono); line-height: 1; letter-spacing: -.09em; text-shadow: 0 0 40px rgba(103,232,209,.13); font-variant-numeric: tabular-nums; }
+    .break-track { width: min(400px, 90%); height: 3px; margin: 0 auto 28px; background: #1c302d; }
+    .break-track span { display: block; width: 100%; height: 100%; background: var(--cyan); transition: width 1s linear; }
+    .break-actions { display: flex; justify-content: center; gap: 10px; }
+    .toast { position: fixed; left: 50%; bottom: 28px; z-index: 100; transform: translate(-50%, 15px); border: 1px solid #2b5e56; border-radius: 9px; background: #112420; color: var(--cyan); padding: 11px 16px; font: 10px var(--mono); opacity: 0; pointer-events: none; transition: .22s; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    @media (max-width: 1080px) {
+      .shell { grid-template-columns: 82px minmax(0, 1fr); }
+      .sidebar { padding: 24px 12px; align-items: center; }
+      .brand-text, .workspace-tag, .nav-btn span, .nav-btn kbd, .side-divider, .side-section-title, .mini-status, .session-card, .version { display: none; }
+      .nav { margin-top: 34px; }
+      .nav-btn { justify-content: center; padding: 12px; }
+      .dashboard-grid { grid-template-columns: 1fr; }
+      .timer-orb { width: 150px; height: 150px; }
+      .metric-grid { grid-template-columns: repeat(2, 1fr); }
+      .lower-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      .shell { display: block; }
+      .sidebar { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 40; width: 100%; height: 64px; padding: 7px 12px; flex-direction: row; border-right: 0; border-top: 1px solid var(--line); background: rgba(11,17,22,.97); backdrop-filter: blur(16px); }
+      .brand { display: none; }
+      .nav { margin: 0; width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+      .nav-btn { flex-direction: column; gap: 3px; padding: 7px 4px; border-radius: 8px; font-size: 8px; }
+      .nav-btn span { display: block; }
+      .nav-btn.active::after { display: none; }
+      .main { padding: 20px 14px 92px; }
+      .topbar { align-items: start; }
+      .topbar h1 { font-size: 20px; }
+      .live-pill { display: none; }
+      .btn { min-height: 36px; padding: 0 11px; }
+      .top-actions .btn:first-child { padding: 0 10px; }
+      .top-actions .btn:first-child span { display: none; }
+      .focus-panel { grid-template-columns: 1fr; text-align: left; }
+      .timer-orb { width: 138px; height: 138px; margin: 0 auto; }
+      .settings-grid, .ux-grid { grid-template-columns: 1fr; }
+      .metric-grid { gap: 8px; }
+      .metric { padding: 14px; }
+      .metric strong { font-size: 21px; }
+      .timeline-chart { gap: 3px; }
+      .ux-button { bottom: 78px; right: 14px; }
+      .event { grid-template-columns: 34px 7px 1fr auto; }
+      .table { font-size: 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body data-paused="false">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></symbol>
+    <symbol id="i-eye2" viewBox="0 0 24 24"><path d="M3 12s3-5 9-5 9 5 9 5-3 5-9 5-9-5-9-5Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-symbol"><svg class="icon"><use href="#i-eye"/></svg></span><span class="brand-text"><strong>EyeRest</strong><small>FOCUS CONSOLE / 0.6.3</small></span></div>
+      <div class="workspace-tag">WORKSPACE</div>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-btn active" data-page="dashboard"><svg class="icon"><use href="#i-grid"/></svg><span>控制台</span><kbd>1</kbd></button>
+        <button class="nav-btn" data-page="rhythm"><svg class="icon"><use href="#i-clock"/></svg><span>提醒队列</span><kbd>2</kbd></button>
+        <button class="nav-btn" data-page="insights"><svg class="icon"><use href="#i-chart"/></svg><span>数据报告</span><kbd>3</kbd></button>
+        <button class="nav-btn" data-page="settings"><svg class="icon"><use href="#i-sliders"/></svg><span>系统设置</span><kbd>4</kbd></button>
+      </nav>
+      <div class="side-divider"></div>
+      <div class="side-section-title">SYSTEM STATUS</div>
+      <div class="mini-status">
+        <div class="mini-status-row"><span>计时源</span><b>SCREEN</b></div>
+        <div class="mini-status-row"><span>全屏豁免</span><b>ON</b></div>
+        <div class="mini-status-row"><span>数据目录</span><b>PORTABLE</b></div>
+        <div class="mini-status-row"><span>下次同步</span><b>30s</b></div>
+      </div>
+      <div class="side-bottom">
+        <div class="session-card"><small>SESSION #028</small><strong>专注运行中</strong><p>当前节奏稳定，预计 18:42 后进入远眺。</p></div>
+        <div class="version">BUILD 0.6.3 · WINDOWS</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><div class="breadcrumb">EYEREST / <b id="crumb">CONTROL CENTER</b></div><h1 id="page-title">专注控制台</h1></div>
+        <div class="top-actions">
+          <span class="live-pill"><i class="live-dot"></i><span id="status-text">MONITORING</span></span>
+          <button class="btn" id="pause-btn"><svg class="icon"><use href="#i-pause"/></svg><span>暂停 30 分钟</span></button>
+          <button class="btn primary" id="break-btn"><svg class="icon"><use href="#i-eye2"/></svg><span>立即休息</span></button>
+        </div>
+      </header>
+
+      <section class="page active" id="page-dashboard">
+        <div class="dashboard-grid">
+          <article class="panel focus-panel">
+            <div class="focus-copy">
+              <div class="focus-label"><i class="live-dot"></i>NEXT EVENT / 远眺</div>
+              <h2>保持专注。<br /><span>眼睛由我照看。</span></h2>
+              <p id="focus-description">当前使用屏幕暴露计时。下一次远眺将在 20 分钟后触发，深休前会提前 30 秒询问。</p>
+              <div class="focus-stats"><div class="focus-stat"><span>连续暴露</span><strong>01:18:42</strong></div><div class="focus-stat"><span>今日休息</span><strong>08 次</strong></div><div class="focus-stat"><span>舒适指数</span><strong>92</strong></div></div>
+            </div>
+            <div class="timer-orb" id="timer-orb"><div class="timer-inner"><strong id="main-timer">18:42</strong><span>UNTIL BREAK</span></div></div>
+          </article>
+
+          <article class="panel event-panel">
+            <div class="panel-head"><div><div class="panel-kicker">UPCOMING</div><h3>提醒队列</h3></div><span class="panel-meta">AUTO</span></div>
+            <div class="event-list">
+              <div class="event"><span class="event-time">+18:42</span><i class="event-dot"></i><div><strong>远眺 20 秒</strong><small>看 6 米以外，放松眼部肌肉</small></div><span class="event-state">READY</span></div>
+              <div class="event move"><span class="event-time">+31:08</span><i class="event-dot"></i><div><strong>活动 3 分钟</strong><small>起身走动、接水或拉伸</small></div><span class="event-state">READY</span></div>
+              <div class="event deep"><span class="event-time">+01:12</span><i class="event-dot"></i><div><strong>深休 5 分钟</strong><small>30 秒前预告，最多延迟 2 次</small></div><span class="event-state">READY</span></div>
+              <div class="event"><span class="event-time">DONE</span><i class="event-dot"></i><div><strong>远眺 20 秒</strong><small>09:20 已完成</small></div><span class="event-state done">DONE</span></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="metric-grid">
+          <article class="metric"><div class="metric-top"><span>今日屏幕暴露</span><svg class="icon"><use href="#i-eye2"/></svg></div><strong>04:32</strong><small><em>+18m</em> vs. yesterday</small></article>
+          <article class="metric"><div class="metric-top"><span>提醒完成率</span><svg class="icon"><use href="#i-check"/></svg></div><strong>92%</strong><small>23 / 25 events</small></article>
+          <article class="metric"><div class="metric-top"><span>最长连续专注</span><svg class="icon"><use href="#i-clock"/></svg></div><strong>42m</strong><small>within safe range</small></article>
+          <article class="metric"><div class="metric-top"><span>深休完成</span><svg class="icon"><use href="#i-spark"/></svg></div><strong>02</strong><small>goal 03 / day</small></article>
+        </div>
+
+        <div class="lower-grid">
+          <article class="panel">
+            <div class="panel-head"><div><div class="panel-kicker">EXPOSURE TIMELINE</div><h3>屏幕暴露分布</h3></div><span class="panel-meta">09:00 — 20:00</span></div>
+            <div class="timeline-chart" aria-label="每小时屏幕暴露分布">
+              <div class="chart-col"><div class="chart-bar" style="height:30%"></div><span>09</span></div><div class="chart-col"><div class="chart-bar" style="height:72%"></div><span>10</span></div><div class="chart-col"><div class="chart-bar" style="height:86%"></div><span>11</span></div><div class="chart-col"><div class="chart-bar" style="height:40%"></div><span>12</span></div><div class="chart-col"><div class="chart-bar" style="height:22%"></div><span>13</span></div><div class="chart-col"><div class="chart-bar" style="height:80%"></div><span>14</span></div><div class="chart-col"><div class="chart-bar" style="height:94%"></div><span>15</span></div><div class="chart-col"><div class="chart-bar" style="height:58%"></div><span>16</span></div><div class="chart-col"><div class="chart-bar" style="height:76%"></div><span>17</span></div><div class="chart-col"><div class="chart-bar" style="height:48%"></div><span>18</span></div><div class="chart-col"><div class="chart-bar" style="height:32%"></div><span>19</span></div><div class="chart-col"><div class="chart-bar" style="height:10%"></div><span>20</span></div>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><div class="panel-kicker">QUICK CONTROL</div><h3>提醒层</h3></div><span class="panel-meta">HOT UPDATE</span></div>
+            <div style="margin-top:10px">
+              <div class="toggle-row"><div><strong>眨眼</strong><small>每 60 秒 · 10 秒</small></div><button class="switch" role="switch" aria-checked="true" aria-label="眨眼提醒"></button></div>
+              <div class="toggle-row"><div><strong>远眺</strong><small>每 20 分钟 · 20 秒</small></div><button class="switch" role="switch" aria-checked="true" aria-label="远眺提醒"></button></div>
+              <div class="toggle-row"><div><strong>活动</strong><small>每 45 分钟 · 3 分钟</small></div><button class="switch" role="switch" aria-checked="true" aria-label="活动提醒"></button></div>
+              <div class="toggle-row"><div><strong>深休</strong><small>每 90 分钟 · 5 分钟</small></div><button class="switch" role="switch" aria-checked="true" aria-label="深休提醒"></button></div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="page" id="page-rhythm">
+        <article class="panel">
+          <div class="panel-head"><div><div class="panel-kicker">EVENT PIPELINE</div><h3>提醒队列与执行策略</h3></div><span class="panel-meta">4 LAYERS ENABLED</span></div>
+          <table class="table">
+            <thead><tr><th>层</th><th>触发周期</th><th>执行动作</th><th>延迟策略</th><th>状态</th></tr></thead>
+            <tbody><tr><td>眨眼</td><td>60s</td><td>10s 轻柔提示</td><td>不延迟</td><td><span class="tag">ENABLED</span></td></tr><tr><td>远眺</td><td>20min</td><td>20s 视线放松</td><td>可延迟 5 分钟</td><td><span class="tag">ENABLED</span></td></tr><tr><td>活动</td><td>45min</td><td>3min 起身活动</td><td>全屏豁免</td><td><span class="tag amber">ADAPTIVE</span></td></tr><tr><td>深休</td><td>90min</td><td>5min 深度休息</td><td>30s 预告 / 2 次</td><td><span class="tag violet">ENABLED</span></td></tr></tbody>
+          </table>
+        </article>
+        <div class="settings-grid" style="margin-top:14px">
+          <article class="panel"><div class="panel-kicker">SCHEDULING</div><h3>调度规则</h3><div class="setting-row"><div><strong>以屏幕暴露为准</strong><small>忽略键盘与鼠标活动噪声</small></div><button class="switch" role="switch" aria-checked="true" aria-label="屏幕暴露计时"></button></div><div class="setting-row"><div><strong>全屏应用延后</strong><small>会议、演示与游戏期间不打断</small></div><button class="switch" role="switch" aria-checked="true" aria-label="全屏延后"></button></div><div class="setting-row"><div><strong>暂停时冻结队列</strong><small>恢复后重新计算时间基线</small></div><button class="switch" role="switch" aria-checked="true" aria-label="冻结队列"></button></div></article>
+          <article class="panel"><div class="panel-kicker">WARNING WINDOW</div><h3>预告与延迟</h3><div class="range-block"><div class="range-top"><span>深休提前预告</span><output>30s</output></div><input type="range" min="10" max="60" step="10" value="30" aria-label="深休提前预告秒数" /></div><div class="range-block"><div class="range-top"><span>延迟时长</span><output>5min</output></div><input type="range" min="1" max="15" value="5" aria-label="延迟分钟数" /></div><div class="range-block"><div class="range-top"><span>最大连续延迟</span><output>2 次</output></div><input type="range" min="1" max="4" value="2" aria-label="最大延迟次数" /></div></article>
+        </div>
+      </section>
+
+      <section class="page" id="page-insights">
+        <div class="metric-grid">
+          <article class="metric"><div class="metric-top"><span>本周暴露</span><svg class="icon"><use href="#i-eye2"/></svg></div><strong>28:14</strong><small><em>-12%</em> vs. last week</small></article>
+          <article class="metric"><div class="metric-top"><span>完成提醒</span><svg class="icon"><use href="#i-check"/></svg></div><strong>164</strong><small>25.5 / day</small></article>
+          <article class="metric"><div class="metric-top"><span>平均休息</span><svg class="icon"><use href="#i-clock"/></svg></div><strong>22s</strong><small>20s look-away target</small></article>
+          <article class="metric"><div class="metric-top"><span>数据记录</span><svg class="icon"><use href="#i-chart"/></svg></div><strong>7d</strong><small>continuous coverage</small></article>
+        </div>
+        <div class="lower-grid">
+          <article class="panel"><div class="panel-head"><div><div class="panel-kicker">DAILY BREAKDOWN</div><h3>每日提醒完成度</h3></div><span class="panel-meta">LAST 7 DAYS</span></div><div class="timeline-chart"><div class="chart-col"><div class="chart-bar" style="height:68%"></div><span>MON</span></div><div class="chart-col"><div class="chart-bar" style="height:82%"></div><span>TUE</span></div><div class="chart-col"><div class="chart-bar" style="height:74%"></div><span>WED</span></div><div class="chart-col"><div class="chart-bar" style="height:96%"></div><span>THU</span></div><div class="chart-col"><div class="chart-bar" style="height:88%"></div><span>FRI</span></div><div class="chart-col"><div class="chart-bar" style="height:36%"></div><span>SAT</span></div><div class="chart-col"><div class="chart-bar" style="height:28%"></div><span>SUN</span></div></div></article>
+          <article class="panel"><div class="panel-kicker">SESSION LOG</div><h3>最近休息</h3><table class="table"><thead><tr><th>时间</th><th>类型</th><th>时长</th></tr></thead><tbody><tr><td>13:42</td><td>远眺</td><td>20s</td></tr><tr><td>13:20</td><td>眨眼</td><td>10s</td></tr><tr><td>12:58</td><td>深休</td><td>05m</td></tr><tr><td>12:45</td><td>活动</td><td>03m</td></tr></tbody></table></article>
+        </div>
+      </section>
+
+      <section class="page" id="page-settings">
+        <div class="command-bar"><svg class="icon"><use href="#i-search"/></svg><input id="settings-search" placeholder="搜索设置，例如：提示音、托盘、远眺…" aria-label="搜索设置" /><kbd>CTRL K</kbd></div>
+        <div class="settings-grid">
+          <article class="panel"><div class="panel-kicker">REMINDERS</div><h3>提醒设置</h3><div class="setting-row"><div><strong>远眺间隔</strong><small>分钟，热更新生效</small></div><div class="segmented"><button>15</button><button class="active">20</button><button>30</button></div></div><div class="setting-row"><div><strong>提示强度</strong><small>视觉提示的显著程度</small></div><div class="segmented"><button>轻柔</button><button class="active">标准</button><button>明显</button></div></div><div class="setting-row"><div><strong>提示音</strong><small>breath.wav</small></div><button class="switch" role="switch" aria-checked="false" aria-label="提示音"></button></div><div class="setting-row"><div><strong>系统通知</strong><small>Windows Toast</small></div><button class="switch" role="switch" aria-checked="true" aria-label="系统通知"></button></div></article>
+          <article class="panel"><div class="panel-kicker">SYSTEM</div><h3>系统与数据</h3><div class="setting-row"><div><strong>关闭时最小化到托盘</strong><small>保持后台监控</small></div><button class="switch" role="switch" aria-checked="true" aria-label="最小化到托盘"></button></div><div class="setting-row"><div><strong>开机自动启动</strong><small>保存后写入注册表</small></div><button class="switch" role="switch" aria-checked="false" aria-label="开机自动启动"></button></div><div class="setting-row"><div><strong>便携数据目录</strong><small>exe 同级 /data</small></div><span class="tag">LOCAL</span></div><div class="setting-row"><div><strong>当前版本</strong><small>PyInstaller one-dir</small></div><span class="panel-meta">0.6.3</span></div></article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <button class="ux-button" id="ux-open"><svg class="icon"><use href="#i-info"/></svg>UX SPEC</button>
+
+  <div class="modal-backdrop" id="ux-modal" role="dialog" aria-modal="true" aria-labelledby="ux-title">
+    <div class="modal">
+      <div class="modal-head"><div><div class="modal-kicker">DIRECTION 02 / NIGHT SHIFT</div><h2 id="ux-title">夜航效率 · UX 说明</h2></div><button class="close-btn" data-close="ux-modal" aria-label="关闭说明"><svg class="icon"><use href="#i-close"/></svg></button></div>
+      <div class="ux-grid">
+        <div class="ux-item"><b>01 / HIERARCHY</b><strong>把“下一次事件”变成唯一视觉中心</strong><p>控制台围绕倒计时组织信息，让用户抬眼就能知道何时该休息，而不是先面对一堆指标。</p></div>
+        <div class="ux-item"><b>02 / DENSITY</b><strong>为重度用户提供高密度，但分层可扫读</strong><p>队列、指标与执行日志独立成模块，等宽数字和状态标签便于快速扫描，避免深色界面的信息噪声。</p></div>
+        <div class="ux-item"><b>03 / FEEDBACK</b><strong>系统状态始终可见</strong><p>MONITORING、SCREEN、PORTABLE 等状态持续显示，暂停后变为暖黄色，明确告诉用户所有计时与提醒已冻结。</p></div>
+        <div class="ux-item"><b>04 / CONTROL</b><strong>快捷键和表格降低重复操作成本</strong><p>数字键切页、B 立即休息、Ctrl+K 搜设置，适合桌面常驻与键盘操作；关键动作仍保留按钮。</p></div>
+      </div>
+      <div class="shortcut-list"><div class="shortcut"><span>切换页面</span><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></span></div><div class="shortcut"><span>立即休息</span><kbd>B</kbd></div><div class="shortcut"><span>搜索设置</span><kbd>Ctrl K</kbd></div><div class="shortcut"><span>退出休息 / 关闭弹窗</span><kbd>Esc</kbd></div></div>
+    </div>
+  </div>
+
+  <div class="break-overlay" id="break-overlay" role="dialog" aria-modal="true" aria-labelledby="break-title">
+    <div class="break-box"><div class="break-hud"><svg class="icon"><use href="#i-eye"/></svg></div><div class="break-overline">EYE REST PROTOCOL / ACTIVE</div><h2 id="break-title">视线切换，立即执行。</h2><p>看向 6 米以外，保持自然眨眼。20 秒后自动结束。</p><div class="break-count" id="break-count">00:20</div><div class="break-track"><span id="break-progress"></span></div><div class="break-actions"><button class="btn" id="break-skip">结束演示</button><button class="btn primary" id="break-done"><svg class="icon"><use href="#i-check"/></svg>完成休息</button></div></div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const state = { paused: false, remaining: 18 * 60 + 42, breakActive: false, breakRemaining: 20 };
+    const titles = { dashboard: '专注控制台', rhythm: '提醒队列', insights: '数据报告', settings: '系统设置' };
+    const crumbs = { dashboard: 'CONTROL CENTER', rhythm: 'EVENT PIPELINE', insights: 'ANALYTICS', settings: 'SYSTEM CONFIG' };
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => [...document.querySelectorAll(selector)];
+    const formatTime = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    let toastTimer;
+
+    function toast(message) {
+      $('#toast').textContent = message;
+      $('#toast').classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 2400);
+    }
+    function showPage(page) {
+      $$('.page').forEach((section) => section.classList.toggle('active', section.id === `page-${page}`));
+      $$('.nav-btn').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
+      $('#page-title').textContent = titles[page];
+      $('#crumb').textContent = crumbs[page];
+    }
+    $$('.nav-btn').forEach((button) => button.addEventListener('click', () => showPage(button.dataset.page)));
+
+    $('#pause-btn').addEventListener('click', () => {
+      state.paused = !state.paused;
+      document.body.dataset.paused = String(state.paused);
+      $('#status-text').textContent = state.paused ? 'PAUSED' : 'MONITORING';
+      $('#pause-btn span').textContent = state.paused ? '恢复保护' : '暂停 30 分钟';
+      $('#pause-btn use').setAttribute('href', state.paused ? '#i-play' : '#i-pause');
+      $('#focus-description').textContent = state.paused
+        ? 'MONITORING PAUSED · 屏幕暴露、提醒队列与视觉提示全部冻结。恢复后将重新建立计时基线。'
+        : '当前使用屏幕暴露计时。下一次远眺将在 20 分钟后触发，深休前会提前 30 秒询问。';
+      toast(state.paused ? 'PAUSED / 所有计时与提醒已冻结' : 'RESUMED / 保护已恢复');
+    });
+
+    function openBreak() {
+      state.breakActive = true;
+      state.breakRemaining = 20;
+      $('#break-overlay').classList.add('open');
+      $('#break-count').textContent = '00:20';
+      $('#break-progress').style.width = '100%';
+    }
+    function closeBreak(completed) {
+      state.breakActive = false;
+      $('#break-overlay').classList.remove('open');
+      if (completed) {
+        state.remaining = 20 * 60;
+        toast('EVENT COMPLETE / 下次远眺已重新排程');
+      }
+    }
+    $('#break-btn').addEventListener('click', openBreak);
+    $('#break-skip').addEventListener('click', () => closeBreak(false));
+    $('#break-done').addEventListener('click', () => closeBreak(true));
+    $('#ux-open').addEventListener('click', () => $('#ux-modal').classList.add('open'));
+    $$('[data-close]').forEach((button) => button.addEventListener('click', () => $(`#${button.dataset.close}`).classList.remove('open')));
+    $$('.modal-backdrop').forEach((backdrop) => backdrop.addEventListener('click', (event) => { if (event.target === backdrop) backdrop.classList.remove('open'); }));
+    $$('.switch').forEach((button) => button.addEventListener('click', () => button.setAttribute('aria-checked', String(button.getAttribute('aria-checked') !== 'true'))));
+    $$('.segmented').forEach((group) => group.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button) group.querySelectorAll('button').forEach((item) => item.classList.toggle('active', item === button));
+    }));
+    $$('input[type="range"]').forEach((input) => input.addEventListener('input', () => {
+      const suffix = input.getAttribute('aria-label').includes('秒') ? 's' : input.getAttribute('aria-label').includes('次数') ? ' 次' : 'min';
+      input.previousElementSibling.querySelector('output').textContent = `${input.value}${suffix}`;
+    }));
+    $('#settings-search').addEventListener('input', (event) => {
+      const query = event.target.value.trim().toLowerCase();
+      $$('.setting-row').forEach((row) => row.style.opacity = !query || row.textContent.toLowerCase().includes(query) ? '1' : '.3');
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); showPage('settings'); $('#settings-search').focus(); return;
+      }
+      if (event.target.matches('input')) return;
+      if (['1','2','3','4'].includes(event.key)) showPage(['dashboard','rhythm','insights','settings'][Number(event.key) - 1]);
+      if (event.key.toLowerCase() === 'b' && !state.breakActive && !$('#ux-modal').classList.contains('open')) openBreak();
+      if (event.key === 'Escape') { $('#ux-modal').classList.remove('open'); if (state.breakActive) closeBreak(false); }
+    });
+
+    setInterval(() => {
+      if (state.paused || state.breakActive) return;
+      state.remaining = Math.max(0, state.remaining - 1);
+      $('#main-timer').textContent = formatTime(state.remaining);
+      $('#timer-orb').style.setProperty('--angle', `${Math.max(0, Math.min(360, state.remaining / 1200 * 360))}deg`);
+    }, 1000);
+    setInterval(() => {
+      if (!state.breakActive) return;
+      state.breakRemaining = Math.max(0, state.breakRemaining - 1);
+      $('#break-count').textContent = formatTime(state.breakRemaining);
+      $('#break-progress').style.width = `${state.breakRemaining / 20 * 100}%`;
+      if (state.breakRemaining === 0) closeBreak(true);
+    }, 1000);
+  </script>
+</body>
+</html>

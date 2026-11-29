@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>EyeRest · 芽芽陪伴</title>
+  <style>
+    :root {
+      --lavender: #e9e2ff;
+      --lavender-deep: #cfc0ff;
+      --cream: #fff9ec;
+      --paper: #fffdf7;
+      --ink: #39304f;
+      --muted: #695D7C;
+      --coral: #ff8f78;
+      --coral-deep: #e66d58;
+      --leaf: #69b99b;
+      --leaf-deep: #3f8c71;
+      --sun: #f6ca62;
+      --sky: #8bc4e8;
+      --line: #e4dbea;
+      --shadow: 0 14px 32px rgba(77,54,113,.10);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: var(--ink); background: var(--lavender); font-family: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", sans-serif; -webkit-font-smoothing: antialiased; }
+    body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 14% 16%, rgba(255,255,255,.46), transparent 20rem), radial-gradient(circle at 88% 12%, rgba(246,202,98,.15), transparent 22rem); }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 3px solid rgba(230,109,88,.34); outline-offset: 3px; }
+    .icon { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+    .app { position: relative; z-index: 1; min-height: 100vh; max-width: 1280px; margin: 0 auto; padding: 24px clamp(18px, 4vw, 48px) 108px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-symbol { width: 40px; height: 40px; display: grid; place-items: center; color: white; background: var(--coral); border-radius: 15px 15px 15px 6px; transform: rotate(-4deg); }
+    .brand-symbol .icon { width: 23px; height: 23px; }
+    .brand strong { display: block; font-size: 20px; letter-spacing: -.04em; }
+    .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; }
+    .topnav { display: flex; gap: 4px; padding: 4px; border-radius: 18px; background: rgba(255,253,247,.66); border: 1px solid rgba(255,255,255,.7); }
+    .nav-btn { border: 0; background: transparent; color: var(--muted); border-radius: 14px; padding: 9px 14px; display: flex; align-items: center; gap: 7px; font-size: 11px; }
+    .nav-btn.active { color: var(--ink); background: white; box-shadow: 0 5px 14px rgba(77,54,113,.08); font-weight: 750; }
+    .nav-btn.active .icon { color: var(--coral-deep); }
+    .top-actions { display: flex; gap: 8px; }
+    .btn { border: 1px solid rgba(57,48,79,.12); background: var(--paper); color: var(--ink); border-radius: 15px; min-height: 40px; padding: 0 15px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 11px; font-weight: 700; transition: transform .18s, background .18s; }
+    .btn:hover { transform: translateY(-2px); background: white; }
+    .btn.primary { background: var(--coral); border-color: var(--coral); color: white; }
+    .btn.primary:hover { background: var(--coral-deep); }
+    .btn .icon { width: 16px; height: 16px; }
+    .page { display: none; }
+    .page.active { display: block; animation: grow .3s ease both; }
+    @keyframes grow { from { opacity: 0; transform: scale(.99); } to { opacity: 1; transform: none; } }
+    .greeting { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin: 10px 0 20px; }
+    .greeting h1 { margin: 0; font-size: clamp(25px, 4vw, 38px); line-height: 1.25; letter-spacing: -.045em; }
+    .greeting p { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+    .status-chip { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; background: rgba(255,253,247,.72); border-radius: 14px; color: var(--leaf-deep); font-size: 10px; font-weight: 700; }
+    .status-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--leaf); }
+    body[data-paused="true"] .status-chip { color: #a37125; }
+    body[data-paused="true"] .status-chip i { background: var(--sun); }
+    .playground { display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(300px, .72fr); gap: 18px; }
+    .buddy-card { position: relative; min-height: 360px; overflow: hidden; padding: 28px; border-radius: 32px 32px 32px 12px; background: var(--cream); box-shadow: var(--shadow); }
+    .buddy-card::after { content: ""; position: absolute; width: 230px; height: 230px; border-radius: 50%; background: var(--lavender); right: -66px; top: 72px; }
+    .buddy-chat { position: relative; z-index: 2; max-width: 58%; }
+    .buddy-chat .label { color: var(--coral-deep); font-size: 10px; font-weight: 750; }
+    .buddy-chat h2 { margin: 12px 0 8px; font-size: clamp(25px, 3.2vw, 35px); line-height: 1.25; letter-spacing: -.045em; }
+    .buddy-chat p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+    .timer-display { display: flex; align-items: baseline; gap: 8px; margin-top: 25px; }
+    .timer-display strong { font-size: clamp(42px, 6vw, 64px); line-height: 1; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+    .timer-display span { color: var(--muted); font-size: 11px; }
+    .progress-track { max-width: 300px; height: 8px; margin-top: 12px; border-radius: 99px; background: #eee7db; overflow: hidden; }
+    .progress-track span { display: block; width: 66%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--leaf), var(--sun)); transition: width 1s linear; }
+    .buddy-art { position: absolute; z-index: 1; width: min(39%, 260px); right: 28px; bottom: 22px; }
+    .buddy-art svg { width: 100%; height: auto; overflow: visible; }
+    .buddy-shadow { position: absolute; left: 20%; right: 16%; height: 18px; bottom: 0; border-radius: 50%; background: rgba(90,64,124,.10); filter: blur(8px); }
+    .speech-bubble { position: absolute; z-index: 3; right: 28px; top: 24px; max-width: 145px; padding: 10px 13px; border-radius: 15px 15px 4px 15px; background: white; color: var(--muted); font-size: 10px; line-height: 1.6; box-shadow: 0 8px 20px rgba(77,54,113,.08); }
+    .speech-bubble::after { content: ""; position: absolute; right: 8px; bottom: -7px; width: 14px; height: 14px; background: white; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+    .care-panel { display: flex; flex-direction: column; gap: 14px; }
+    .today-card { padding: 24px; border-radius: 28px; background: var(--coral); color: white; box-shadow: 0 14px 30px rgba(230,109,88,.18); }
+    .today-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .today-top span { font-size: 11px; font-weight: 700; }
+    .today-top .icon { width: 21px; height: 21px; }
+    .today-card h2 { margin: 19px 0 5px; font-size: 22px; letter-spacing: -.035em; }
+    .today-card p { margin: 0; color: rgba(255,255,255,.82); font-size: 11px; line-height: 1.7; }
+    .leaves { display: flex; gap: 9px; margin: 20px 0 16px; }
+    .leaf { width: 33px; height: 46px; display: grid; place-items: center; border-radius: 20px 5px 20px 5px; background: rgba(255,255,255,.22); transform: rotate(-14deg); }
+    .leaf.filled { background: var(--sun); }
+    .leaf.filled:nth-child(2) { transform: rotate(9deg); background: var(--lavender); }
+    .leaf.filled:nth-child(3) { transform: rotate(-4deg); background: #d7f1df; }
+    .leaf.filled:nth-child(4) { transform: rotate(14deg); background: #ffd7c9; }
+    .water-btn { width: 100%; border: 1px solid rgba(255,255,255,.42); background: rgba(255,255,255,.12); color: white; border-radius: 13px; padding: 10px; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 7px; }
+    .water-btn .icon { width: 16px; height: 16px; }
+    .water-btn:disabled { opacity: .7; cursor: default; }
+    .next-card { flex: 1; padding: 22px 24px; border-radius: 26px; background: rgba(255,253,247,.78); border: 1px solid rgba(255,255,255,.72); }
+    .next-card h3 { margin: 0; font-size: 13px; }
+    .next-event { display: flex; align-items: center; gap: 13px; margin-top: 18px; }
+    .next-icon { width: 42px; height: 42px; border-radius: 16px; background: #dceefa; color: #518fb9; display: grid; place-items: center; }
+    .next-event strong { display: block; font-size: 12px; }
+    .next-event small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .next-time { margin-left: auto; font-size: 16px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .tiny-note { margin: 16px 0 0; padding-top: 14px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 10px; line-height: 1.65; }
+    .section-head { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 28px 0 14px; }
+    .section-head h3 { margin: 0; font-size: 16px; letter-spacing: -.025em; }
+    .section-head p { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+    .text-link { border: 0; background: none; color: var(--coral-deep); font-size: 10px; font-weight: 750; display: inline-flex; align-items: center; gap: 5px; }
+    .text-link .icon { width: 14px; height: 14px; }
+    .rhythm-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .rhythm-card { position: relative; padding: 18px; border-radius: 22px; background: rgba(255,253,247,.86); border: 1px solid rgba(255,255,255,.8); }
+    .rhythm-card:nth-child(2) { background: #edf7fd; }
+    .rhythm-card:nth-child(3) { background: #fff0e8; }
+    .rhythm-card:nth-child(4) { background: #f0eafa; }
+    .rhythm-top { display: flex; align-items: center; justify-content: space-between; }
+    .rhythm-icon { width: 35px; height: 35px; border-radius: 13px; display: grid; place-items: center; color: var(--leaf-deep); background: #dff2e7; }
+    .rhythm-card:nth-child(2) .rhythm-icon { color: #528eb6; background: #dceefa; }
+    .rhythm-card:nth-child(3) .rhythm-icon { color: var(--coral-deep); background: #ffe0d6; }
+    .rhythm-card:nth-child(4) .rhythm-icon { color: #8b72bc; background: #e5dbfa; }
+    .switch { width: 32px; height: 19px; border: 0; border-radius: 99px; padding: 3px; background: #d9d2e1; }
+    .switch::after { content: ""; display: block; width: 13px; height: 13px; border-radius: 50%; background: white; transition: transform .18s; }
+    .switch[aria-checked="true"] { background: var(--leaf); }
+    .switch[aria-checked="true"]::after { transform: translateX(13px); }
+    .rhythm-card h4 { margin: 14px 0 4px; font-size: 12px; }
+    .rhythm-card strong { font-size: 20px; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    .rhythm-card p { margin: 4px 0 0; color: var(--muted); font-size: 9px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .panel { padding: 24px; border-radius: 26px; background: rgba(255,253,247,.84); }
+    .panel h3 { margin: 0; font-size: 14px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .panel small { color: var(--muted); font-size: 9px; }
+    .timeline { margin-top: 18px; }
+    .timeline-item { display: grid; grid-template-columns: 45px 16px 1fr; gap: 11px; min-height: 60px; }
+    .timeline-time { color: var(--muted); font-size: 10px; padding-top: 3px; font-variant-numeric: tabular-nums; }
+    .timeline-line { position: relative; display: flex; justify-content: center; }
+    .timeline-line::before { content: ""; position: absolute; top: 12px; bottom: -12px; width: 2px; background: #eee7db; }
+    .timeline-item:last-child .timeline-line::before { display: none; }
+    .timeline-dot { width: 10px; height: 10px; margin-top: 3px; border-radius: 4px; background: var(--leaf); z-index: 1; }
+    .timeline-item.look .timeline-dot { background: var(--sky); }
+    .timeline-item.move .timeline-dot { background: var(--coral); }
+    .timeline-item.deep .timeline-dot { background: #a48ad0; }
+    .timeline-copy strong { display: block; font-size: 11px; }
+    .timeline-copy span { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; line-height: 1.6; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px dashed var(--line); }
+    .setting-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .setting-row strong { display: block; font-size: 11px; }
+    .setting-row span { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; }
+    .segmented { display: flex; gap: 3px; padding: 3px; background: var(--lavender); border-radius: 11px; }
+    .segmented button { border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 6px 9px; font-size: 9px; }
+    .segmented button.active { background: white; color: var(--ink); box-shadow: 0 3px 8px rgba(77,54,113,.07); font-weight: 750; }
+    .range-row { padding: 14px 0; border-bottom: 1px dashed var(--line); }
+    .range-row:last-child { border-bottom: 0; }
+    .range-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+    .range-top output { color: var(--coral-deep); font-size: 10px; font-weight: 750; }
+    .range-wrap { display: grid; grid-template-columns: 1fr 48px; align-items: center; gap: 10px; margin-top: 10px; }
+    .range-wrap output { text-align: right; color: var(--coral-deep); font-size: 10px; font-weight: 750; }
+    input[type="range"] { width: 100%; margin: 12px 0 0; accent-color: var(--coral); }
+    .garden-summary { display: flex; align-items: center; gap: 20px; padding: 26px; border-radius: 30px; background: var(--cream); }
+    .garden-summary h2 { margin: 0; font-size: 23px; letter-spacing: -.035em; }
+    .garden-summary p { margin: 7px 0 0; color: var(--muted); font-size: 11px; }
+    .garden-stat { margin-left: auto; text-align: right; }
+    .garden-stat strong { display: block; font-size: 28px; letter-spacing: -.04em; }
+    .garden-stat span { color: var(--muted); font-size: 9px; }
+    .week-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; margin-top: 18px; }
+    .day { min-height: 140px; padding: 15px 10px; border-radius: 21px; background: rgba(255,253,247,.78); text-align: center; }
+    .day.today { background: white; box-shadow: var(--shadow); }
+    .day span { color: var(--muted); font-size: 9px; }
+    .day-flower { width: 54px; height: 66px; margin: 14px auto 8px; position: relative; }
+    .day-flower i { position: absolute; left: 25px; top: 22px; width: 4px; height: 38px; border-radius: 9px; background: var(--leaf); }
+    .day-flower b { position: absolute; width: 21px; height: 21px; border-radius: 50%; background: var(--sun); left: 9px; top: 6px; }
+    .day-flower b:nth-child(2) { left: 28px; top: 13px; background: var(--coral); }
+    .day-flower b:nth-child(3) { left: 17px; top: 22px; background: var(--lavender-deep); }
+    .day-flower b:nth-child(4) { left: 17px; top: 1px; background: var(--lavender-deep); }
+    .day-flower::after { content: ""; position: absolute; width: 12px; height: 7px; border-radius: 10px 1px; background: var(--leaf); left: 11px; top: 39px; transform: rotate(25deg); }
+    .day small { color: var(--muted); font-size: 9px; }
+    .day:nth-child(2) .day-flower b { background: var(--sky); }
+    .day:nth-child(3) .day-flower b:nth-child(2) { background: var(--lavender-deep); }
+    .day:nth-child(4) .day-flower b { background: var(--coral); }
+    .day:nth-child(5) .day-flower b:nth-child(2) { background: var(--sun); }
+    .day:nth-child(6), .day:nth-child(7) { opacity: .45; }
+    .plan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .plan-card { padding: 25px; border-radius: 27px; background: var(--cream); }
+    .plan-card:nth-child(2) { background: #edf7fd; }
+    .plan-card:nth-child(3) { background: #f0eafa; }
+    .plan-card:nth-child(4) { background: #fff0e8; }
+    .plan-card h3 { margin: 0; font-size: 14px; }
+    .plan-card p { margin: 5px 0 0; color: var(--muted); font-size: 10px; }
+    .dock { display: none; position: fixed; left: 50%; bottom: 20px; z-index: 30; transform: translateX(-50%); align-items: center; gap: 6px; padding: 8px; border-radius: 22px; background: rgba(255,253,247,.92); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 14px 38px rgba(77,54,113,.17); backdrop-filter: blur(14px); }
+    .dock button { border: 0; background: transparent; color: var(--muted); width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center; }
+    .dock button:hover { background: var(--lavender); color: var(--ink); }
+    .dock button.active { background: var(--coral); color: white; }
+    .dock .break-dock { width: auto; padding: 0 15px; display: flex; gap: 7px; color: white; background: var(--ink); font-size: 10px; font-weight: 750; }
+    .ux-button { position: fixed; right: 22px; bottom: 24px; z-index: 35; border: 1px solid rgba(255,255,255,.7); border-radius: 14px; background: var(--paper); color: var(--ink); padding: 11px 13px; display: flex; align-items: center; gap: 7px; box-shadow: var(--shadow); font-size: 10px; font-weight: 750; }
+    .ux-button .icon { width: 15px; height: 15px; }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; padding: 22px; background: rgba(57,48,79,.36); backdrop-filter: blur(8px); }
+    .modal-backdrop.open { display: grid; }
+    .modal { width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 28px; border-radius: 30px; background: var(--paper); box-shadow: 0 28px 80px rgba(57,48,79,.25); }
+    .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 18px; }
+    .modal-head h2 { margin: 5px 0 0; font-size: 25px; letter-spacing: -.04em; }
+    .close-btn { width: 35px; height: 35px; border: 0; border-radius: 13px; background: var(--lavender); color: var(--muted); display: grid; place-items: center; }
+    .ux-list { display: grid; gap: 12px; margin-top: 22px; }
+    .ux-item { display: grid; grid-template-columns: 34px 1fr; gap: 12px; padding: 15px; border-radius: 18px; background: var(--cream); }
+    .ux-item b { width: 30px; height: 30px; border-radius: 11px; display: grid; place-items: center; background: var(--coral); color: white; font-size: 11px; }
+    .ux-item strong { display: block; font-size: 12px; }
+    .ux-item p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.75; }
+    .break-overlay { position: fixed; inset: 0; z-index: 90; display: none; place-items: center; padding: 22px; background: #dff2e7; color: var(--ink); }
+    .break-overlay.open { display: grid; animation: fade .3s ease both; }
+    @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+    .break-card { width: min(560px, 100%); text-align: center; }
+    .break-mascot { width: 120px; height: 120px; margin: 0 auto 20px; border-radius: 42px 42px 42px 12px; background: white; display: grid; place-items: center; box-shadow: var(--shadow); transform: rotate(-4deg); }
+    .break-mascot .icon { width: 58px; height: 58px; color: var(--leaf-deep); }
+    .break-card h2 { margin: 0; font-size: 31px; letter-spacing: -.045em; }
+    .break-card p { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .break-count { margin: 28px 0 12px; font-size: clamp(70px, 12vw, 100px); line-height: 1; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+    .break-progress { width: min(340px, 88%); height: 9px; margin: 0 auto 28px; border-radius: 99px; background: rgba(63,140,113,.14); overflow: hidden; }
+    .break-progress span { display: block; width: 100%; height: 100%; background: var(--leaf); transition: width 1s linear; }
+    .break-actions { display: flex; justify-content: center; gap: 10px; }
+    .toast { position: fixed; left: 50%; bottom: 92px; z-index: 100; transform: translate(-50%, 12px); border-radius: 15px; background: var(--ink); color: white; padding: 12px 17px; font-size: 11px; opacity: 0; pointer-events: none; transition: .2s; box-shadow: 0 12px 30px rgba(57,48,79,.2); }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    @media (max-width: 1040px) {
+      .topnav { order: 3; position: fixed; left: 50%; bottom: 18px; z-index: 30; transform: translateX(-50%); display: none; }
+      .dock { display: flex; }
+      .playground { grid-template-columns: 1fr; }
+      .care-panel { display: grid; grid-template-columns: 1fr 1fr; }
+      .rhythm-row { grid-template-columns: repeat(2, 1fr); }
+      .week-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    @media (max-width: 700px) {
+      .app { padding: 18px 14px 100px; }
+      .topbar { align-items: start; padding-bottom: 18px; }
+      .brand small { display: none; }
+      .top-actions { gap: 5px; }
+      .top-actions .btn:first-child { width: 38px; padding: 0; }
+      .top-actions .btn:first-child span { display: none; }
+      .greeting { align-items: start; }
+      .status-chip { white-space: nowrap; }
+      .buddy-card { min-height: 410px; padding: 24px; }
+      .buddy-chat { max-width: 100%; }
+      .buddy-art { width: 180px; right: 18px; bottom: 8px; opacity: .96; }
+      .speech-bubble { right: 20px; top: 18px; max-width: 122px; }
+      .care-panel { grid-template-columns: 1fr; }
+      .rhythm-row, .two-col, .plan-grid { grid-template-columns: 1fr; }
+      .week-grid { grid-template-columns: repeat(3, 1fr); }
+      .garden-summary { align-items: start; }
+      .garden-stat { display: none; }
+      .ux-button { right: 14px; bottom: 78px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body data-paused="false">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4C9 2 4 7 4 13c0 4 3 7 7 7 6 0 9-7 9-16Z"/><path d="M4 21c3-6 7-9 12-12"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s7 7.1 7 12a7 7 0 0 1-14 0c0-4.9 7-12 7-12Z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Zm12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-symbol"><svg class="icon"><use href="#i-eye"/></svg></span><span><strong>EyeRest</strong><small>和芽芽一起，轻松护眼</small></span></div>
+      <nav class="topnav" aria-label="主导航"><button class="nav-btn active" data-page="dashboard"><svg class="icon"><use href="#i-home"/></svg>我的花园</button><button class="nav-btn" data-page="rhythm"><svg class="icon"><use href="#i-leaf"/></svg>照顾计划</button><button class="nav-btn" data-page="insights"><svg class="icon"><use href="#i-chart"/></svg>成长记录</button><button class="nav-btn" data-page="settings"><svg class="icon"><use href="#i-settings"/></svg>花园设置</button></nav>
+      <div class="top-actions"><button class="btn" id="pause-btn"><svg class="icon"><use href="#i-pause"/></svg><span>暂停 30 分钟</span></button><button class="btn primary" id="break-btn"><svg class="icon"><use href="#i-eye"/></svg>休息一下</button></div>
+    </header>
+
+    <section class="page active" id="page-dashboard">
+      <div class="greeting"><div><h1 id="page-title">嗨，Jack，芽芽在想你。</h1><p id="page-subtitle">你已经认真看了 18 分钟屏幕，它想提醒你休息一下。</p></div><span class="status-chip"><i></i><span id="status-text">花园守护中</span></span></div>
+      <div class="playground">
+        <article class="buddy-card">
+          <div class="speech-bubble" id="buddy-speech">别担心，我会在合适的时候轻轻叫你。</div>
+          <div class="buddy-chat"><span class="label">下一次休息</span><h2>一起看看远处，<br />让眼睛散散步。</h2><p id="buddy-description">不需要做到完美，只要在忙碌里留一点时间给眼睛。</p><div class="timer-display"><strong id="main-timer">18:42</strong><span>后开始远眺</span></div><div class="progress-track"><span id="timer-progress"></span></div></div>
+          <div class="buddy-art" aria-label="芽芽的几何植物吉祥物">
+            <div class="buddy-shadow"></div>
+            <svg viewBox="0 0 240 290" role="img" aria-label="圆润的芽芽角色与两片叶子">
+              <path d="M120 130C74 101 57 62 70 25c44 2 72 41 72 91" fill="#69b99b"/>
+              <path d="M123 139c40-29 65-66 56-109-42 4-66 42-66 99" fill="#3f8c71"/>
+              <path d="M121 169v78" stroke="#3f8c71" stroke-width="9" stroke-linecap="round"/>
+              <path d="M71 242c29-20 72-20 100 0l-11 42H82Z" fill="#ff8f78"/>
+              <path d="M65 238c35-12 80-12 112 0v18H65Z" fill="#ffab92"/>
+              <path d="M49 128c0-49 31-83 71-83s71 34 71 83v36c0 48-31 79-71 79s-71-31-71-79Z" fill="#fffdf7"/>
+              <ellipse cx="91" cy="129" rx="8" ry="11" fill="#39304f"/>
+              <ellipse cx="149" cy="129" rx="8" ry="11" fill="#39304f"/>
+              <circle cx="89" cy="126" r="2.5" fill="white"/>
+              <circle cx="147" cy="126" r="2.5" fill="white"/>
+              <ellipse cx="73" cy="151" rx="13" ry="7" fill="#ffd7c9"/>
+              <ellipse cx="167" cy="151" rx="13" ry="7" fill="#ffd7c9"/>
+              <path d="M108 149c8 9 16 9 24 0" fill="none" stroke="#39304f" stroke-width="5" stroke-linecap="round"/>
+              <path d="M78 101c8-5 16-5 24 0m36 0c8-5 16-5 24 0" fill="none" stroke="#cfc0ff" stroke-width="5" stroke-linecap="round"/>
+            </svg>
+          </div>
+        </article>
+        <div class="care-panel">
+          <article class="today-card"><div class="today-top"><span>今天的小收获</span><svg class="icon"><use href="#i-spark"/></svg></div><h2>已经收集 3 片叶子</h2><p>来自眨眼、远眺和一次起身活动。没有扣分，也不会断签。</p><div class="leaves" aria-label="已收集三片叶子"><span class="leaf filled"></span><span class="leaf filled"></span><span class="leaf filled"></span><span class="leaf"></span></div><button class="water-btn" id="water-btn"><svg class="icon"><use href="#i-drop"/></svg><span>给芽芽浇点水</span></button></article>
+          <article class="next-card"><h3>接下来会发生什么？</h3><div class="next-event"><span class="next-icon"><svg class="icon"><use href="#i-sun"/></svg></span><div><strong>远眺 20 秒</strong><small>看看窗外的绿色</small></div><b class="next-time" id="next-time">18:42</b></div><p class="tiny-note">深休前会提前 30 秒问你。如果正在开会，也可以选择“稍后提醒”。</p></article>
+        </div>
+      </div>
+
+      <div class="section-head"><div><h3>四种照顾方式</h3><p>把护眼拆成小动作，完成一件就很好。</p></div><button class="text-link" data-goto="rhythm">调整照顾计划 <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+      <div class="rhythm-row">
+        <article class="rhythm-card"><div class="rhythm-top"><span class="rhythm-icon"><svg class="icon"><use href="#i-eye"/></svg></span><button class="switch" role="switch" aria-checked="true" aria-label="眨眼提醒"></button></div><h4>眨眨眼</h4><strong>00:10</strong><p>每分钟轻松一下</p></article>
+        <article class="rhythm-card"><div class="rhythm-top"><span class="rhythm-icon"><svg class="icon"><use href="#i-sun"/></svg></span><button class="switch" role="switch" aria-checked="true" aria-label="远眺提醒"></button></div><h4>看远处</h4><strong id="look-time">18:42</strong><p>每 20 分钟看看绿色</p></article>
+        <article class="rhythm-card"><div class="rhythm-top"><span class="rhythm-icon"><svg class="icon"><use href="#i-spark"/></svg></span><button class="switch" role="switch" aria-checked="true" aria-label="活动提醒"></button></div><h4>动一动</h4><strong>31:08</strong><p>起身活动 3 分钟</p></article>
+        <article class="rhythm-card"><div class="rhythm-top"><span class="rhythm-icon"><svg class="icon"><use href="#i-clock"/></svg></span><button class="switch" role="switch" aria-checked="true" aria-label="深休提醒"></button></div><h4>好好休息</h4><strong>01:12</strong><p>每 90 分钟深休</p></article>
+      </div>
+    </section>
+
+    <section class="page" id="page-rhythm">
+      <div class="greeting"><div><h1>给眼睛安排一个轻松节奏</h1><p>按你的工作习惯调整，芽芽会跟着你。</p></div></div>
+      <div class="two-col">
+        <article class="panel"><div class="panel-head"><h3>今天的时间线</h3><small>自动顺延</small></div><div class="timeline"><div class="timeline-item"><span class="timeline-time">09:02</span><span class="timeline-line"><i class="timeline-dot"></i></span><div class="timeline-copy"><strong>眨眨眼</strong><span>完成 5 次缓慢眨眼</span></div></div><div class="timeline-item look"><span class="timeline-time">09:20</span><span class="timeline-line"><i class="timeline-dot"></i></span><div class="timeline-copy"><strong>看远处 20 秒</strong><span>已经完成，芽芽长出了一片叶子</span></div></div><div class="timeline-item move"><span class="timeline-time">10:05</span><span class="timeline-line"><i class="timeline-dot"></i></span><div class="timeline-copy"><strong>起身活动 3 分钟</strong><span>接水、拉伸，或者走一小圈</span></div></div><div class="timeline-item deep"><span class="timeline-time">10:30</span><span class="timeline-line"><i class="timeline-dot"></i></span><div class="timeline-copy"><strong>5 分钟深休</strong><span>提前 30 秒询问，不突然打断</span></div></div></div></article>
+        <article class="panel"><div class="panel-head"><h3>节奏小偏好</h3><small>随时可改</small></div><div class="setting-row"><div><strong>远眺间隔</strong><span>忙碌时也可以选择更长间隔</span></div><div class="segmented"><button>15 分</button><button class="active">20 分</button><button>30 分</button></div></div><div class="setting-row"><div><strong>提前打招呼</strong><span>深休前留一点准备时间</span></div><div class="segmented"><button>15 秒</button><button class="active">30 秒</button><button>60 秒</button></div></div><div class="setting-row"><div><strong>允许稍后提醒</strong><span>最多连续延迟 2 次</span></div><button class="switch" role="switch" aria-checked="true" aria-label="允许稍后提醒"></button></div><div class="setting-row"><div><strong>全屏时先等一等</strong><span>会议、视频与游戏不突然打断</span></div><button class="switch" role="switch" aria-checked="true" aria-label="全屏时延后"></button></div></article>
+      </div>
+    </section>
+
+    <section class="page" id="page-insights">
+      <div class="greeting"><div><h1>成长不是打卡，是慢慢照顾自己</h1><p>这里记录你留下的休息时间，不评价效率。</p></div></div>
+      <div class="garden-summary"><div><h2>这周，花园一共开了 12 朵小花</h2><p>由 18 次眨眼、9 次远眺、4 次活动和 2 次深休组成。</p></div><div class="garden-stat"><strong>6 天</strong><span>有留下照顾的痕迹</span></div></div>
+      <div class="week-grid" aria-label="本周成长花朵">
+        <article class="day"><span>周一</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>2 朵小花</small></article>
+        <article class="day"><span>周二</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>3 朵小花</small></article>
+        <article class="day"><span>周三</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>2 朵小花</small></article>
+        <article class="day today"><span>今天</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>3 片叶子</small></article>
+        <article class="day"><span>周五</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>等待发生</small></article>
+        <article class="day"><span>周六</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>自由生长</small></article>
+        <article class="day"><span>周日</span><div class="day-flower"><i></i><b></b><b></b><b></b><b></b></div><small>自由生长</small></article>
+      </div>
+    </section>
+
+    <section class="page" id="page-settings">
+      <div class="greeting"><div><h1>把花园调成你喜欢的样子</h1><p>所有更改在保存后生效，不打断当前照顾计划。</p></div></div>
+      <div class="plan-grid">
+        <article class="plan-card"><h3>照顾方式</h3><p>选择芽芽用哪种方式提醒你。</p><div class="setting-row"><div><strong>眨眼提醒</strong><span>每分钟一次，持续 10 秒</span></div><button class="switch" role="switch" aria-checked="true" aria-label="眨眼提醒"></button></div><div class="setting-row"><div><strong>远眺提醒</strong><div class="range-wrap"><input type="range" min="10" max="40" value="20" aria-label="远眺间隔" /><output>20 分</output></div></div><button class="switch" role="switch" aria-checked="true" aria-label="远眺提醒"></button></div><div class="setting-row"><div><strong>活动提醒</strong><span>每 45 分钟活动 3 分钟</span></div><button class="switch" role="switch" aria-checked="true" aria-label="活动提醒"></button></div><div class="setting-row"><div><strong>深休提醒</strong><span>每 90 分钟休息 5 分钟</span></div><button class="switch" role="switch" aria-checked="true" aria-label="深休提醒"></button></div></article>
+        <article class="plan-card"><h3>芽芽的声音</h3><p>让提醒更轻柔，或者保持安静。</p><div class="setting-row"><div><strong>提示音</strong><span>柔和的呼吸音</span></div><button class="switch" role="switch" aria-checked="false" aria-label="提示音"></button></div><div class="setting-row"><div><strong>系统通知</strong><span>重要休息前显示桌面通知</span></div><button class="switch" role="switch" aria-checked="true" aria-label="系统通知"></button></div><div class="setting-row"><div><strong>提示强度</strong><span>决定芽芽出现时有多明显</span></div><div class="segmented"><button>轻柔</button><button class="active">标准</button><button>明显</button></div></div><div class="setting-row"><div><strong>芽芽鼓励语</strong><span>完成休息后给一句轻松反馈</span></div><button class="switch" role="switch" aria-checked="true" aria-label="芽芽鼓励语"></button></div></article>
+        <article class="plan-card"><h3>花园与系统</h3><p>保持后台运行，数据留在本机。</p><div class="setting-row"><div><strong>关闭时回到托盘</strong><span>托盘可快速暂停与休息</span></div><button class="switch" role="switch" aria-checked="true" aria-label="最小化到托盘"></button></div><div class="setting-row"><div><strong>开机自动启动</strong><span>保存后才修改系统设置</span></div><button class="switch" role="switch" aria-checked="false" aria-label="开机自动启动"></button></div><div class="setting-row"><div><strong>便携数据目录</strong><span>配置、统计与日志保存在 exe 同级</span></div><b style="font-size:10px;color:var(--leaf-deep)">LOCAL</b></div><div class="setting-row"><div><strong>当前版本</strong><span>Windows 便携版</span></div><b style="font-size:10px">0.6.3</b></div></article>
+        <article class="plan-card"><h3>关于成长记录</h3><p>这里没有失败，也没有排行榜。</p><div class="setting-row"><div><strong>记录提醒完成</strong><span>只用于生成每周花园</span></div><button class="switch" role="switch" aria-checked="true" aria-label="记录提醒完成"></button></div><div class="setting-row"><div><strong>显示连续照顾天数</strong><span>跳过一天不会清零，也不扣分</span></div><button class="switch" role="switch" aria-checked="false" aria-label="显示连续照顾天数"></button></div><div class="setting-row"><div><strong>本地导出</strong><span>随时带走自己的统计数据</span></div><button class="btn">导出数据</button></div></article>
+      </div>
+    </section>
+  </div>
+
+  <nav class="dock" aria-label="快捷导航"><button class="active" data-page="dashboard" aria-label="我的花园"><svg class="icon"><use href="#i-home"/></svg></button><button data-page="rhythm" aria-label="照顾计划"><svg class="icon"><use href="#i-leaf"/></svg></button><button data-page="insights" aria-label="成长记录"><svg class="icon"><use href="#i-chart"/></svg></button><button data-page="settings" aria-label="花园设置"><svg class="icon"><use href="#i-settings"/></svg></button><button class="break-dock" id="dock-break"><svg class="icon"><use href="#i-eye"/></svg>休息一下</button></nav>
+  <button class="ux-button" id="ux-open"><svg class="icon"><use href="#i-info"/></svg>查看 UX 方案</button>
+
+  <div class="modal-backdrop" id="ux-modal" role="dialog" aria-modal="true" aria-labelledby="ux-title"><div class="modal"><div class="modal-head"><div><h2 id="ux-title">芽芽陪伴 · UX 说明</h2><p style="margin:5px 0 0;color:var(--muted);font-size:11px">把护眼从“被监督”变成“被陪伴”。</p></div><button class="close-btn" data-close="ux-modal" aria-label="关闭说明"><svg class="icon"><use href="#i-close"/></svg></button></div><div class="ux-list"><div class="ux-item"><b>1</b><div><strong>吉祥物只负责解释，不负责施压</strong><p>芽芽用短句说明下一次休息和当前状态，不用“你又失败了”“连续打卡中断”等评价性语言。</p></div></div><div class="ux-item"><b>2</b><div><strong>成长隐喻服务信息，不替代信息</strong><p>叶片对应已完成的照顾动作，倒计时与提醒名称仍清楚可见；关闭动画也不影响理解。</p></div></div><div class="ux-item"><b>3</b><div><strong>高频动作收进悬浮操作坞</strong><p>页面、节奏、记录、设置和“休息一下”触手可及，移动端不会依赖顶部拥挤导航。</p></div></div><div class="ux-item"><b>4</b><div><strong>奖励不引入焦虑</strong><p>没有排行榜、补签、扣分和惩罚。漏掉一次只是少一片叶子，下一次仍可重新开始。</p></div></div><div class="ux-item"><b>5</b><div><strong>适合年轻用户与轻度游戏化尝试</strong><p>薰衣草、奶油和珊瑚色形成轻松气质，吉祥物与植物图形提供记忆点；落地时需评估长期使用是否喧宾夺主。</p></div></div></div></div></div>
+
+  <div class="break-overlay" id="break-overlay" role="dialog" aria-modal="true" aria-labelledby="break-title"><div class="break-card"><div class="break-mascot"><svg class="icon"><use href="#i-eye"/></svg></div><h2 id="break-title">和芽芽一起，看看远处。</h2><p>找一个舒服的视线方向，慢慢眨眼，20 秒就好。</p><div class="break-count" id="break-count">00:20</div><div class="break-progress"><span id="break-progress"></span></div><div class="break-actions"><button class="btn" id="break-skip">结束演示</button><button class="btn primary" id="break-done"><svg class="icon"><use href="#i-check"/></svg>我完成啦</button></div></div></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const state = { paused: false, remaining: 18 * 60 + 42, breakActive: false, breakRemaining: 20, watered: false };
+    const titles = { dashboard: '嗨，Jack，芽芽在想你。', rhythm: '给眼睛安排一个轻松节奏', insights: '成长不是打卡，是慢慢照顾自己', settings: '把花园调成你喜欢的样子' };
+    const subtitles = { dashboard: '你已经认真看了 18 分钟屏幕，它想提醒你休息一下。', rhythm: '按你的工作习惯调整，芽芽会跟着你。', insights: '这里记录你留下的休息时间，不评价效率。', settings: '所有更改在保存后生效，不打断当前照顾计划。' };
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => [...document.querySelectorAll(selector)];
+    const formatTime = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    let toastTimer;
+    function toast(message) { $('#toast').textContent = message; $('#toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 2600); }
+    function showPage(page) {
+      $$('.page').forEach((section) => section.classList.toggle('active', section.id === `page-${page}`));
+      $$('[data-page]').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
+      $('#page-title').textContent = titles[page];
+      $('#page-subtitle').textContent = subtitles[page];
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    $$('[data-page]').forEach((button) => button.addEventListener('click', () => showPage(button.dataset.page)));
+    $$('[data-goto]').forEach((button) => button.addEventListener('click', () => showPage(button.dataset.goto)));
+
+    $('#pause-btn').addEventListener('click', () => {
+      state.paused = !state.paused;
+      document.body.dataset.paused = String(state.paused);
+      $('#status-text').textContent = state.paused ? '花园休息中' : '花园守护中';
+      $('#pause-btn span').textContent = state.paused ? '继续照顾' : '暂停 30 分钟';
+      $('#pause-btn use').setAttribute('href', state.paused ? '#i-play' : '#i-pause');
+      $('#buddy-description').textContent = state.paused ? '芽芽也先休息一会儿。所有提醒和计时暂停，准备好后我们再继续。' : '不需要做到完美，只要在忙碌里留一点时间给眼睛。';
+      $('#buddy-speech').textContent = state.paused ? '不着急，等你准备好我们再继续。' : '别担心，我会在合适的时候轻轻叫你。';
+      toast(state.paused ? '已暂停 30 分钟，芽芽也休息了' : '芽芽回来啦，继续守护眼睛');
+    });
+    $('#water-btn').addEventListener('click', () => {
+      if (state.watered) { toast('芽芽今天已经喝饱水啦'); return; }
+      state.watered = true;
+      $('#water-btn span').textContent = '今天喝饱啦';
+      $('#water-btn').disabled = true;
+      $('#buddy-speech').textContent = '谢谢你，我感觉很有精神！';
+      toast('芽芽喝饱了水，今天也精神满满');
+    });
+
+    function openBreak() { state.breakActive = true; state.breakRemaining = 20; $('#break-overlay').classList.add('open'); $('#break-count').textContent = '00:20'; $('#break-progress').style.width = '100%'; }
+    function closeBreak(completed) {
+      state.breakActive = false;
+      $('#break-overlay').classList.remove('open');
+      if (completed) { state.remaining = 20 * 60; $('#buddy-speech').textContent = '做得真好！我们获得了一片新叶子。'; toast('休息完成，芽芽长出了一片新叶子'); }
+    }
+    $('#break-btn').addEventListener('click', openBreak);
+    $('#dock-break').addEventListener('click', openBreak);
+    $('#break-skip').addEventListener('click', () => closeBreak(false));
+    $('#break-done').addEventListener('click', () => closeBreak(true));
+    $('#ux-open').addEventListener('click', () => $('#ux-modal').classList.add('open'));
+    $$('[data-close]').forEach((button) => button.addEventListener('click', () => $(`#${button.dataset.close}`).classList.remove('open')));
+    $$('.modal-backdrop').forEach((backdrop) => backdrop.addEventListener('click', (event) => { if (event.target === backdrop) backdrop.classList.remove('open'); }));
+    $$('.switch').forEach((button) => button.addEventListener('click', () => button.setAttribute('aria-checked', String(button.getAttribute('aria-checked') !== 'true'))));
+    $$('.segmented').forEach((group) => group.addEventListener('click', (event) => { const button = event.target.closest('button'); if (button) group.querySelectorAll('button').forEach((item) => item.classList.toggle('active', item === button)); }));
+    $$('input[type="range"]').forEach((input) => input.addEventListener('input', () => input.nextElementSibling.textContent = `${input.value} 分`));
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { $('#ux-modal').classList.remove('open'); if (state.breakActive) closeBreak(false); } if (event.key.toLowerCase() === 'b' && !state.breakActive && !$('#ux-modal').classList.contains('open')) openBreak(); });
+    setInterval(() => { if (state.paused || state.breakActive) return; state.remaining = Math.max(0, state.remaining - 1); const text = formatTime(state.remaining); $('#main-timer').textContent = text; $('#look-time').textContent = text; $('#next-time').textContent = text; $('#timer-progress').style.width = `${Math.max(0, Math.min(100, state.remaining / 1200 * 100))}%`; }, 1000);
+    setInterval(() => { if (!state.breakActive) return; state.breakRemaining = Math.max(0, state.breakRemaining - 1); $('#break-count').textContent = formatTime(state.breakRemaining); $('#break-progress').style.width = `${state.breakRemaining / 20 * 100}%`; if (state.breakRemaining === 0) closeBreak(true); }, 1000);
+  </script>
+</body>
+</html>

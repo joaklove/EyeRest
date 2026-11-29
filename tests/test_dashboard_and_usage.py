@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.core.event_bus import EventBus, EventType  # noqa: E402
 from app.core.state_machine import AppState, StateMachine  # noqa: E402
-from app.services.stats_store import StatsStore  # noqa: E402
+from app.i18n.translator import tr  # noqa: E402
 from app.services.stats_store import StatsStore  # noqa: E402
 from app.services.usage_service import UsageService  # noqa: E402
 from app.ui.dashboard import Dashboard  # noqa: E402
@@ -413,6 +413,53 @@ class TestDashboard(unittest.TestCase):
         break_text = self.dashboard._break_count_label["value"].text()
         # DB 中还没有休息事件（BreakEngine mock 不写 DB），但摘要仍可工作
         self.assertIsNotNone(break_text)
+
+    def test_harvest_total_uses_real_care_counts(self) -> None:
+        """小收获只累计四类真实照顾动作，跳过次数不冒充成果。"""
+        self.store.record("blink_cue", 2)
+        self.store.record("look_away", 3)
+        self.store.record("move", 4)
+        self.store.record("deep_break", 5)
+        self.store.record("skipped_break", 99)
+
+        self.dashboard.update_display()
+
+        self.assertIn("14", self.dashboard._harvest_total.text())
+        self.assertNotIn("113", self.dashboard._harvest_total.text())
+        self.assertEqual(self.dashboard._blink_tile._value.text(), "2")
+        self.assertEqual(self.dashboard._look_tile._value.text(), "3")
+        self.assertEqual(self.dashboard._move_tile._value.text(), "4")
+        self.assertEqual(self.dashboard._long_tile._value.text(), "5")
+
+    def test_watering_buddy_is_session_only_and_idempotent(self) -> None:
+        """浇水只改变本次会话的轻反馈，不伪造或写入持久统计。"""
+        before = dict(self.store.today())
+        self.dashboard.update_display()
+        self.dashboard._water_btn.click()
+        self.dashboard._water_btn.click()
+
+        self.assertTrue(self.dashboard._watered)
+        self.assertFalse(self.dashboard._water_btn.isEnabled())
+        self.assertEqual(
+            self.dashboard._buddy_speech.text(),
+            tr("dashboard.buddy_watered_speech"),
+        )
+        self.assertEqual(self.store.today(), before)
+
+    def test_pause_updates_buddy_description_and_speech(self) -> None:
+        """暂停后伙伴文案同步变化，不继续显示催促语气。"""
+        self.state_machine.start_protection()
+        self.state_machine.pause()
+        self.dashboard.update_display()
+
+        self.assertEqual(
+            self.dashboard._buddy_description.text(),
+            tr("dashboard.buddy_paused_description"),
+        )
+        self.assertEqual(
+            self.dashboard._buddy_speech.text(),
+            tr("dashboard.buddy_paused_speech"),
+        )
 
 
 # ---------------------------------------------------------------------------

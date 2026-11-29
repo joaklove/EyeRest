@@ -1,16 +1,8 @@
-"""主窗口（V0.6「轻奢艺术·温暖治愈」侧边栏布局）。
+"""主窗口（V0.7「芽芽陪伴」顶部导航版）。
 
-设计要点：
-
-* 窗口尺寸 900×680（最小 820×600），彻底告别旧版 480×720 拥挤感
-* 取消顶部 Dashboard / Statistics / Settings 三个按钮导航，
-  改为左侧 :class:`Sidebar` —— 4 项导航（首页/设置/统计/关于）
-* 当前页：白底 + 左侧 2px 主色 accent（不再用整块绿色按钮）
-* 状态信息（ACTIVE / PAUSED）并入 Sidebar 顶部状态徽章
-* 底部版本号 v0.6.0
-* 删除传统 status bar（状态信息已在 Sidebar 顶部）
-* 保留所有业务接口（force_close / show_window / connect_dashboard_actions
-  / show_settings / notify 等）以便 main.py 继续工作
+* 薰衣草画布 + 奶油纸面，珊瑚品牌符号与主要操作
+* 顶部紧凑导航：首页 / 设置 / 统计 / 关于
+* 状态徽章常驻顶栏，页面切换与业务接口保持原样
 """
 
 from __future__ import annotations
@@ -39,6 +31,7 @@ from app.ui.dashboard import Dashboard
 from app.ui.settings import SettingsPage
 from app.ui.statistics import StatisticsPage
 from app.ui.theme import assets, tokens
+from app.ui.theme.components import rgba
 from app.ui.theme.styles_qss import GLOBAL_QSS
 from app.utils.logger import get_logger
 
@@ -59,17 +52,16 @@ _NAV_ITEMS = [
 
 
 class _SidebarButton(QPushButton):
-    """侧边栏导航项：圆角 pill 高亮（激活 = 浅绿底 + 深绿字）。"""
+    """顶部导航项：奶油纸面 pill 高亮。"""
 
     _STYLE_TEMPLATE = """
     QPushButton {{
         background-color: {bg};
         color: {text};
-        border: none;
-        border-radius: {radius}px;
-        margin: 2px 12px;
-        padding: 10px 14px;
-        text-align: left;
+        border: 1px solid transparent;
+        border-radius: 14px;
+        padding: 8px 12px;
+        text-align: center;
         font-size: {font}px;
         font-weight: {weight};
     }}
@@ -79,33 +71,31 @@ class _SidebarButton(QPushButton):
     """
 
     def __init__(self, text: str, icon: str, parent: Optional[QWidget] = None) -> None:
-        super().__init__(f"  {text}", parent)
+        super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setCheckable(True)
-        self.setMinimumHeight(40)
+        self.setMinimumHeight(38)
         if assets.has(icon):
-            self.setIcon(assets.icon(icon, 18))
-            self.setIconSize(QSize(18, 18))
+            self.setIcon(assets.icon(icon, 16))
+            self.setIconSize(QSize(16, 16))
         self._apply(False)
 
     def _apply(self, active: bool) -> None:
         if active:
             self.setStyleSheet(self._STYLE_TEMPLATE.format(
-                bg=tokens.PRIMARY_SOFT,
+                bg=tokens.SIDEBAR_ITEM_ACTIVE_BG,
                 text=tokens.SIDEBAR_ITEM_ACTIVE_TEXT,
-                radius=tokens.RADIUS_MD,
-                hover=tokens.PRIMARY_SOFT,
-                font=tokens.BODY,
+                hover=tokens.SIDEBAR_ITEM_ACTIVE_BG,
+                font=tokens.SECONDARY,
                 weight=tokens.WEIGHT_BOLD,
             ))
         else:
             self.setStyleSheet(self._STYLE_TEMPLATE.format(
                 bg="transparent",
-                text=tokens.TEXT_PRIMARY,
-                radius=tokens.RADIUS_MD,
+                text=tokens.TEXT_SECONDARY,
                 hover=tokens.SIDEBAR_ITEM_HOVER,
-                font=tokens.BODY,
-                weight=tokens.WEIGHT_REGULAR,
+                font=tokens.SECONDARY,
+                weight=tokens.WEIGHT_MEDIUM,
             ))
 
     def set_active(self, active: bool) -> None:
@@ -131,18 +121,36 @@ class _AboutPage(QWidget):
         self._row_labels: list[tuple[QLabel, str]] = []
         self._row_values: list[tuple[QLabel, str]] = []
 
-        title = QLabel("EyeRest", self)
+        hero = QWidget(self)
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(0, 0, 0, 0)
+        hero_layout.setSpacing(20)
+
+        text_column = QVBoxLayout()
+        text_column.setContentsMargins(0, 0, 0, 0)
+        text_column.setSpacing(8)
+        title = QLabel("EyeRest", hero)
         title.setStyleSheet(
             f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.DISPLAY}px; font-weight: {tokens.WEIGHT_BOLD};"
         )
-        layout.addWidget(title)
+        text_column.addWidget(title)
 
-        sub = QLabel(tr("about.tagline"), self)
+        sub = QLabel(tr("about.tagline"), hero)
         self._tagline = sub
+        sub.setWordWrap(True)
         sub.setStyleSheet(
             f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.H3}px;"
         )
-        layout.addWidget(sub)
+        text_column.addWidget(sub)
+        text_column.addStretch(1)
+        hero_layout.addLayout(text_column, 1)
+
+        buddy = QLabel(hero)
+        buddy.setPixmap(assets.pixmap("sprout_buddy", 112))
+        buddy.setStyleSheet("background: transparent;")
+        buddy.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hero_layout.addWidget(buddy)
+        layout.addWidget(hero)
 
         from app.ui.theme.components import SoftCard
         card = SoftCard(self)
@@ -246,19 +254,19 @@ class MainWindow(QMainWindow):
         self._start_refresh_timer()
         self._subscribe_events()
         get_translator().add_listener(self._on_language_changed)
-        logger.debug("MainWindow 初始化完成（V0.6 侧边栏版）")
+        logger.debug("MainWindow 初始化完成（V0.7 顶部导航版）")
 
     # ------------------------------------------------------------------
-    # 侧边栏 + 页面
+    # 顶部导航 + 页面
     # ------------------------------------------------------------------
     def _build_central_widget(self) -> None:
         central = QWidget(self)
         central.setObjectName("centralWidget")
-        outer = QHBoxLayout(central)
+        outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # 侧边栏
+        # 顶部品牌、导航与状态徽章
         outer.addWidget(self._build_sidebar())
 
         # 页面堆叠
@@ -319,98 +327,90 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
     def _build_sidebar(self) -> QWidget:
-        """构建左侧 Sidebar。"""
-        sidebar = QFrame(self)
-        sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(tokens.SIDEBAR_WIDTH)
-        sidebar.setStyleSheet(
-            f"QFrame#Sidebar {{"
-            f"  background-color: {tokens.SIDEBAR_BG};"
-            f"  border-right: 1px solid {tokens.BORDER_SOFT};"
+        """构建顶部导航（保留旧方法名，避免外部集成断裂）。"""
+        topbar = QFrame(self)
+        topbar.setObjectName("TopBar")
+        topbar.setStyleSheet(
+            f"QFrame#TopBar {{"
+            f"  background-color: {tokens.BG_CANVAS};"
+            f"  border-bottom: 1px solid {tokens.BORDER_SOFT};"
             f"}}"
         )
-        layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(0, 22, 0, 14)
-        layout.setSpacing(0)
+        layout = QHBoxLayout(topbar)
+        layout.setContentsMargins(24, 10, 24, 10)
+        layout.setSpacing(12)
 
-        # Logo + 副标题（圆底徽章 + 品牌名，展示板风格）
+        # 品牌符号：珊瑚圆角方块 + EyeRest 字标
         logo_row = QHBoxLayout()
-        logo_row.setContentsMargins(22, 0, 22, 0)
-        logo_row.setSpacing(10)
-        logo_badge = QLabel(sidebar)
-        logo_badge.setFixedSize(36, 36)
+        logo_row.setContentsMargins(0, 0, 0, 0)
+        logo_row.setSpacing(9)
+        logo_badge = QLabel(topbar)
+        logo_badge.setFixedSize(38, 38)
         logo_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo_badge.setStyleSheet(
-            f"QLabel {{"
-            f"  background-color: {tokens.PRIMARY};"
-            f"  border-radius: 18px;"
-            f"}}"
+            f"QLabel {{ background-color: {tokens.CORAL}; border-radius: 15px; }}"
         )
         if assets.has("logo_eye"):
             logo_badge.setPixmap(assets.pixmap("logo_eye", 26))
         else:
-            logo_badge.setText("👁")
+            logo_badge.setText("EYE")
         logo_row.addWidget(logo_badge)
         logo_col = QVBoxLayout()
-        logo_col.setSpacing(1)
-        logo = QLabel(defaults.APP_NAME, sidebar)
+        logo_col.setSpacing(0)
+        logo = QLabel(defaults.APP_NAME, topbar)
         logo.setStyleSheet(
-            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H2}px; font-weight: {tokens.WEIGHT_BOLD};"
+            f"color: {tokens.TEXT_PRIMARY}; font-size: {tokens.H3}px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: transparent;"
         )
         logo_col.addWidget(logo)
-        sub = QLabel(tr("sidebar.tagline"), sidebar)
+        sub = QLabel(tr("sidebar.tagline"), topbar)
         self._sidebar_tagline = sub
         sub.setStyleSheet(
-            f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
+            f"color: {tokens.TEXT_SECONDARY}; font-size: 10px; background: transparent;"
         )
-        sub.setWordWrap(True)
         logo_col.addWidget(sub)
-        logo_row.addLayout(logo_col, 1)
-        logo_box = QVBoxLayout()
-        logo_box.setContentsMargins(0, 0, 0, 0)
-        logo_box.addLayout(logo_row)
+        logo_row.addLayout(logo_col)
+        layout.addLayout(logo_row)
+        layout.addStretch(1)
+
+        # 顶部胶囊导航
+        nav_shell = QFrame(topbar)
+        nav_shell.setObjectName("NavShell")
+        nav_shell.setStyleSheet(
+            f"QFrame#NavShell {{ background-color: {rgba(tokens.BG_SURFACE, 0.72)};"
+            f" border: 1px solid {tokens.BG_SURFACE}; border-radius: 18px; }}"
+        )
+        nav_layout = QHBoxLayout(nav_shell)
+        nav_layout.setContentsMargins(4, 4, 4, 4)
+        nav_layout.setSpacing(2)
+        self._nav_group = QButtonGroup(self)
+        self._nav_group.setExclusive(True)
+        self._nav_buttons: list[_SidebarButton] = []
+        for _i, (key, icon, page_idx) in enumerate(_NAV_ITEMS):
+            btn = _SidebarButton(tr(key), icon, nav_shell)
+            btn.clicked.connect(lambda _checked=False, idx=page_idx: self._switch_page(idx))
+            self._nav_group.addButton(btn, page_idx)
+            self._nav_buttons.append(btn)
+            nav_layout.addWidget(btn)
+        layout.addWidget(nav_shell)
+        layout.addStretch(1)
 
         # 状态徽章
-        self._status_badge = QLabel(f"●  {tr('main.state_active')}", sidebar)
+        self._status_badge = QLabel(f"●  {tr('main.state_active')}", topbar)
         self._status_badge.setStyleSheet(
             f"QLabel {{"
             f"  color: {tokens.PRIMARY_TEXT};"
             f"  background-color: {tokens.PRIMARY_SOFT};"
             f"  border-radius: {tokens.RADIUS_PILL};"
-            f"  padding: 4px 12px;"
+            f"  padding: 6px 12px;"
             f"  font-size: {tokens.CAPTION}px;"
             f"  font-weight: {tokens.WEIGHT_MEDIUM};"
             f"}}"
         )
-        logo_box.addSpacing(8)
-        logo_box.addWidget(self._status_badge)
-        layout.addLayout(logo_box)
-        layout.addSpacing(20)
+        layout.addWidget(self._status_badge)
 
-        # 导航项
-        self._nav_group = QButtonGroup(self)
-        self._nav_group.setExclusive(True)
-        self._nav_buttons: list[_SidebarButton] = []
-        for i, (key, icon, page_idx) in enumerate(_NAV_ITEMS):
-            btn = _SidebarButton(tr(key), icon, sidebar)
-            btn.clicked.connect(lambda _checked=False, idx=page_idx: self._switch_page(idx))
-            self._nav_group.addButton(btn, page_idx)
-            self._nav_buttons.append(btn)
-            layout.addWidget(btn)
-
-        layout.addStretch(1)
-
-        # 底部版本号
-        version = QLabel(f"v{defaults.APP_VERSION}", sidebar)
-        version.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        version.setStyleSheet(
-            f"color: {tokens.TEXT_MUTED}; font-size: {tokens.CAPTION}px;"
-        )
-        layout.addWidget(version)
-
-        # 默认选中 Dashboard
         self._nav_buttons[0].set_active(True)
-        return sidebar
+        return topbar
 
     def _build_placeholder(self, text_key: str) -> QWidget:
         """占位页（依赖缺失时显示）。"""
@@ -434,7 +434,7 @@ class MainWindow(QMainWindow):
     def _switch_page(self, index: int) -> None:
         if hasattr(self, "_stack"):
             self._stack.setCurrentIndex(index)
-        # 同步侧边栏选中态
+        # 同步顶部导航选中态
         for btn in self._nav_buttons:
             btn.set_active(self._nav_group.id(btn) == index)
         if index == 1 and self._stats_page is not None:
@@ -461,7 +461,7 @@ class MainWindow(QMainWindow):
         self._refresh_status_badge()
 
     def _refresh_status_badge(self) -> None:
-        """刷新 Sidebar 顶部状态徽章（取代原 status bar）。"""
+        """刷新顶部状态徽章。"""
         state_text = tr("main.state_active")
         is_active = True
         if self._state_machine is not None:
@@ -535,7 +535,7 @@ class MainWindow(QMainWindow):
             self._flash_status(tr("main.break_triggered"))
 
     def _flash_status(self, text: str, ms: int = 3000) -> None:
-        """在 Sidebar 状态徽章闪现一条提示，ms 毫秒后自动恢复。"""
+        """在顶部状态徽章闪现一条提示，ms 毫秒后自动恢复。"""
         if not hasattr(self, "_status_badge"):
             return
         self._status_badge.setText(f"●  {text}")
@@ -586,9 +586,9 @@ class MainWindow(QMainWindow):
     # 语言切换
     # ------------------------------------------------------------------
     def retranslate_ui(self) -> None:
-        """语言变化时刷新 Sidebar 导航/状态文案与占位页。"""
+        """语言变化时刷新顶部导航/状态文案与占位页。"""
         for i, (key, _icon, _idx) in enumerate(_NAV_ITEMS):
-            self._nav_buttons[i].setText(f"  {tr(key)}")
+            self._nav_buttons[i].setText(tr(key))
         # 副标题/Logo 不变（Logo 文本来自 APP_NAME）
         for label, key in self._placeholders:
             label.setText(tr(key))
@@ -683,7 +683,7 @@ class MainWindow(QMainWindow):
                 logger.exception("刷新快捷设置显示失败")
 
     def notify(self, text: str) -> None:
-        """在 Sidebar 状态徽章 + 设置页提示区显示轻量反馈。"""
+        """在顶部状态徽章 + 设置页提示区显示轻量反馈。"""
         if hasattr(self, "_status_badge"):
             self._flash_status(text, ms=2500)
         if self._settings_page is not None and hasattr(self._settings_page, "show_message"):
