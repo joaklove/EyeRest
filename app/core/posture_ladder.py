@@ -44,6 +44,42 @@ L2 = 2
 L3 = 3
 
 
+class FullscreenPostureGate:
+    """全屏期间把坐姿强提示降级为微光的边沿状态机（纯逻辑）。
+
+    * ``note_fullscreen()``：标记当前处于全屏内容消费；
+    * ``on_level(level)``：全屏中收到 L2/L3 时计数并降级，返回 ``"micro"``；
+    * ``note_exit()``：退出全屏，返回被降级的次数（>0 时调用方补一条汇总）。
+    """
+
+    def __init__(self) -> None:
+        self._active = False
+        self._count = 0
+
+    def note_fullscreen(self) -> None:
+        self._active = True
+
+    def on_level(self, level: int) -> bool:
+        """全屏中把 L2/L3 降级为微光；返回 True 表示已降级。"""
+        if self._active and level >= L2:
+            self._count += 1
+            return True
+        return False
+
+    def note_exit(self) -> int:
+        """退出全屏，返回期间被降级的次数并清零。"""
+        if not self._active:
+            return 0
+        self._active = False
+        count = self._count
+        self._count = 0
+        return count
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+
 class PostureLadder:
     """坐姿三级干预状态机。
 

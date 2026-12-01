@@ -6,6 +6,7 @@ from app.core.posture_ladder import (
     L1,
     L2,
     L3,
+    FullscreenPostureGate,
     PostureLadder,
 )
 
@@ -78,3 +79,33 @@ class TestPostureLadder:
     def test_negative_duration_treated_as_zero(self):
         ladder = PostureLadder()
         assert ladder.update("forward", -5.0, "forward") is None
+
+
+class TestFullscreenPostureGate:
+    def test_levels_degrade_only_in_fullscreen(self):
+        gate = FullscreenPostureGate()
+        # 非全屏：L2/L3 不降级
+        assert gate.on_level(L2) is False
+        assert gate.on_level(L3) is False
+        assert gate.note_exit() == 0
+
+    def test_counts_degraded_levels_and_reports_on_exit(self):
+        gate = FullscreenPostureGate()
+        gate.note_fullscreen()
+        assert gate.active is True
+        assert gate.on_level(L1) is False  # L1 本就是微光，不算降级
+        assert gate.on_level(L2) is True
+        assert gate.on_level(L3) is True
+        assert gate.note_exit() == 2
+        assert gate.active is False
+        # 退出后再次调用不重复汇总
+        assert gate.note_exit() == 0
+
+    def test_reenter_fullscreen_starts_fresh_count(self):
+        gate = FullscreenPostureGate()
+        gate.note_fullscreen()
+        gate.on_level(L2)
+        assert gate.note_exit() == 1
+        gate.note_fullscreen()
+        gate.on_level(L3)
+        assert gate.note_exit() == 1

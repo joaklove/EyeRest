@@ -35,7 +35,13 @@ from app.core.cue_arbiter import CueArbiter  # noqa: E402
 from app.core.clock import default_clock  # noqa: E402
 from app.core.event_bus import EventType, get_event_bus  # noqa: E402
 from app.core.move_engine import MoveEngine  # noqa: E402
-from app.core.posture_ladder import L1, L2, L3, PostureLadder  # noqa: E402
+from app.core.posture_ladder import (  # noqa: E402
+    L1,
+    L2,
+    L3,
+    FullscreenPostureGate,
+    PostureLadder,
+)
 from app.core.screen_session import ScreenSessionEngine  # noqa: E402
 from app.core.state_machine import StateMachine  # noqa: E402
 from app.core.timer_engine import TimerEngine  # noqa: E402
@@ -476,6 +482,8 @@ def main() -> int:
     #: 坐姿三级干预阶梯：微光(3s) → 分类卡片(15s) → 起身引导(45s)。
     #: 阈值可由智能策略后续热更新；此处先取默认值。
     posture_ladder = PostureLadder()
+    #: 全屏期间把坐姿强提示降级为微光（退出后补汇总）。
+    fullscreen_gate = FullscreenPostureGate()
 
     def _current_cue_kind() -> str | None:
         """当前正在显示的提示类型；无提示时为 None。"""
@@ -646,7 +654,24 @@ def main() -> int:
         logger.debug("坐姿 L1 微光已闪现")
 
     def _advance_posture_ladder() -> None:
-        """按当前姿态持续时长推进三级干预。"""
+        """按当前姿态持续时长推进三级干预（全屏时降级为微光）。"""
+        # 全屏内容消费（看视频/演示）：不弹坐姿卡片，只发微光，退出后补汇总。
+        # 用已验证的 SHQueryUserNotificationState，而非窗口矩形比较。
+        try:
+            in_fullscreen = bool(fullscreen_detector.is_fullscreen_content())
+        except Exception:  # noqa: BLE001
+            in_fullscreen = False
+
+        if in_fullscreen:
+            fullscreen_gate.note_fullscreen()
+        else:
+            n = fullscreen_gate.note_exit()
+            if n > 0:
+                from app.i18n.translator import tr
+
+                if _show_cue("posture", duration=5.0, text=tr("cue.posture_fullscreen_summary").format(n=n)):
+                    logger.debug("全屏期间 %d 次坐姿提醒，退出后已补汇总", n)
+
         latest = break_service.get_all_settings()
         if not (vision.is_monitoring and latest.get("camera_posture_enabled")):
             posture_ladder.reset()
@@ -661,7 +686,15 @@ def main() -> int:
 
         if level == L1:
             _flash_posture_glow()
-        elif level == L2:
+            return
+
+        # L2 / L3：全屏时降级为微光并计数，不弹卡片打断。
+        if fullscreen_gate.on_level(level):
+            _flash_posture_glow()
+            logger.debug("全屏中坐姿 L%d 降级为微光", level)
+            return
+
+        if level == L2:
             # L2 分类文案：前倾 / 侧歪分开说，用被视觉层丢掉的 kind。
             key = "cue.posture_side_tilt" if kind == "side_tilt" else "cue.posture_forward"
             from app.i18n.translator import tr
