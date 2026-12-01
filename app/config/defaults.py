@@ -80,7 +80,20 @@ BLINK_ESCALATION_STREAK = 3
 # ---------------------------------------------------------------------------
 MOVE_ENABLED = True
 MOVE_INTERVAL = 2700            # 秒，45 分钟活动提醒间隔
-MOVE_DURATION = 180             # 秒，建议活动时长 3 分钟
+MOVE_DURATION = 180
+
+# ---------------------------------------------------------------------------
+# 本地摄像头监测（默认关闭，由用户主动开启）
+# ---------------------------------------------------------------------------
+CAMERA_ENABLED = False
+CAMERA_INDEX = 0
+CAMERA_SEDENTARY_ENABLED = True
+CAMERA_POSTURE_ENABLED = True
+CAMERA_BLINK_ENABLED = True
+CAMERA_BLINK_INTERVAL = 15       # 秒，连续未眨眼后的温和提醒间隔
+CAMERA_SMART_ENABLED = True      # 仅根据本地每日聚合习惯调整提醒时机
+CAMERA_SENSITIVITY = "standard"  # gentle / standard / sensitive
+CAMERA_SEDENTARY_INTERVAL = 2700 # 秒，45 分钟，不是医学硬阈值             # 秒，建议活动时长 3 分钟
 
 # ---------------------------------------------------------------------------
 # 深度休息（Deep Break）—— V1.0 第四层节奏
@@ -145,6 +158,7 @@ SOUND_GAIN_DEEP_BREAK = 1.0
 # ---------------------------------------------------------------------------
 CONFIG_FILENAME = "config.json"
 STATS_FILENAME = "stats.json"
+HABITS_DIRNAME = "habits"
 SOUNDS_DIRNAME = "sounds"
 
 # ---------------------------------------------------------------------------

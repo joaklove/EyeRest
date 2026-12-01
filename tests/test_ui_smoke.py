@@ -14,12 +14,14 @@ from __future__ import annotations
 import os
 import unittest
 from pathlib import Path
+
+import numpy as np
 from tempfile import mkdtemp
 from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QObject, QPoint, Qt, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame  # noqa: E402
 
 from app.config import defaults  # noqa: E402
@@ -33,6 +35,7 @@ from app.services.stats_store import StatsStore  # noqa: E402
 from app.ui.dashboard import Dashboard  # noqa: E402
 from app.ui.main_window import MainWindow  # noqa: E402
 from app.ui.theme import tokens  # noqa: E402
+from app.vision.smart_reminders import SmartReminderPlan  # noqa: E402
 
 
 def _build_window() -> MainWindow:
@@ -174,8 +177,12 @@ class TestMainWindowSidebar(unittest.TestCase):
         self.assertEqual(self.window.minimumWidth(), tokens.WINDOW_MIN_W)
         self.assertEqual(self.window.minimumHeight(), tokens.WINDOW_MIN_H)
 
-    def test_sidebar_has_four_items(self) -> None:
-        self.assertEqual(len(self.window._nav_buttons), 4)
+    def test_sidebar_has_five_items(self) -> None:
+        self.assertEqual(len(self.window._nav_buttons), 5)
+        self.assertEqual(
+            [self.window._nav_group.id(button) for button in self.window._nav_buttons],
+            [0, 2, 4, 1, 3],
+        )
 
     def test_top_navigation_is_above_page_stack(self) -> None:
         first = self.window._nav_buttons[0]
@@ -207,10 +214,19 @@ class TestMainWindowSidebar(unittest.TestCase):
             QApplication.processEvents()
             last = self.window._nav_buttons[-1]
             nav_right = last.mapTo(self.window, QPoint(last.width(), 0)).x()
+            camera_left = self.window._camera_toggle_button.mapTo(
+                self.window, QPoint(0, 0)
+            ).x()
             badge_left = self.window._status_badge.mapTo(
                 self.window, QPoint(0, 0)
             ).x()
-            self.assertLessEqual(nav_right, badge_left)
+            self.assertLessEqual(nav_right, camera_left)
+            self.assertLessEqual(
+                self.window._camera_toggle_button.mapTo(
+                    self.window, QPoint(self.window._camera_toggle_button.width(), 0)
+                ).x(),
+                badge_left,
+            )
         finally:
             set_language("zh")
 
@@ -219,7 +235,7 @@ class TestMainWindowSidebar(unittest.TestCase):
         self.assertEqual(self.window._stack.currentIndex(), 0)
 
     def test_page_switch_via_nav(self) -> None:
-        for idx in range(4):
+        for idx in range(5):
             self.window._nav_buttons[idx].click()
             QApplication.processEvents()
             self.assertEqual(self.window._stack.currentIndex(),
@@ -228,6 +244,23 @@ class TestMainWindowSidebar(unittest.TestCase):
 
     def test_status_badge_visible(self) -> None:
         self.assertTrue(self.window._status_badge.isVisibleTo(self.window))
+
+    def test_quick_camera_toggle_persists_without_leaving_page(self) -> None:
+        self.window._switch_page(2)
+        service = self.window._break_service
+        assert service is not None
+        original = bool(service.get_setting("camera_enabled", False))
+        try:
+            self.window._camera_toggle_button.click()
+            QApplication.processEvents()
+            self.assertEqual(service.get_setting("camera_enabled"), not original)
+            self.assertEqual(self.window._stack.currentIndex(), 2)
+            self.assertEqual(
+                self.window._camera_toggle_button.text(),
+                "关闭摄像头" if not original else "开启摄像头",
+            )
+        finally:
+            service.set_setting("camera_enabled", original)
 
     def test_about_page_present(self) -> None:
         self.window._switch_page(3)
@@ -246,6 +279,49 @@ class TestMainWindowSidebar(unittest.TestCase):
             self.window._break_service.get_setting("short_work_duration"),
             defaults.SHORT_WORK_DURATION,
         )
+
+    def test_camera_preview_uses_controller_frames_only_on_camera_page(self) -> None:
+        class FrameController(QObject):
+            frame_received = Signal(object)
+            plan_changed = Signal(object)
+
+        self.window.show_camera_page()
+        QApplication.processEvents()
+        page = self.window._camera_page
+        assert page is not None
+        page.set_vision_status("running")
+        controller = FrameController()
+        controller.reminder_plan = SmartReminderPlan(
+            smart_enabled=False,
+            learning=False,
+            sample_days=0,
+            sedentary_interval_seconds=2700.0,
+            sedentary_recue_seconds=900.0,
+            posture_dwell_seconds=6.0,
+            posture_recue_seconds=90.0,
+            blink_interval_seconds=15.0,
+            blink_close_threshold=0.62,
+            blink_open_threshold=0.35,
+        )
+        controller.recalibrate = MagicMock()
+        controller.refresh_reminder_plan = MagicMock()
+        self.window.connect_vision_controller(controller)
+        frame = np.full((24, 32, 3), 120, dtype=np.uint8)
+
+        controller.frame_received.emit(frame)
+        QApplication.processEvents()
+
+        self.assertTrue(page.camera_preview_active)
+        self.assertTrue(page.has_camera_frame)
+
+        self.window._switch_page(0)
+        QApplication.processEvents()
+        controller.frame_received.emit(frame)
+        QApplication.processEvents()
+
+        self.assertFalse(page.camera_preview_active)
+        self.assertFalse(page.has_camera_frame)
+        self.assertTrue(page._preview_panel.preview.image.isNull())
 
     def test_dashboard_immediate_break_uses_explicit_path(self) -> None:
         self.window._on_quick_break()
@@ -285,7 +361,10 @@ class TestMainWindowSidebar(unittest.TestCase):
             texts = [button.text().strip() for button in self.window._nav_buttons]
             expected = [
                 tr(key)
-                for key in ("nav.dashboard", "nav.settings", "nav.statistics", "nav.about")
+                for key in (
+                    "nav.dashboard", "nav.settings", "nav.camera",
+                    "nav.statistics", "nav.about",
+                )
             ]
             self.assertEqual(texts, expected)
             self.assertFalse(any("nav_" in text or text.startswith("nav.") for text in texts))

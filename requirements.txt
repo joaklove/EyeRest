@@ -1,7 +1,11 @@
 PySide6>=6.6.0
+# 本地视觉监测：OpenCV 取帧，MediaPipe 人脸/姿态模型在内存中推理。
+opencv-contrib-python>=5.1.0,<6
+mediapipe>=1.2.3,<2
+
 # Windows 检测（空闲/电源/会话/全屏/开机启动）均用标准库 ctypes/winreg 实现，
 # 不需要 pywin32 / pynput / pydantic；V0.5 起持久化为 config.json + stats.json，
-# 无数据库层。
+# V1.0 起每日习惯报告落 data/habits/YYYY-MM-DD.json，无数据库层。
 
 # 打包工具（仅构建时需要）
 pyinstaller>=6.10.0

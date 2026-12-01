@@ -10,6 +10,8 @@ build/
 dist/
 .build/
 .tmp/
+.test-tmp/
+.vision-smoke/
 
 # --- 运行时数据（便携数据目录，不进版本库） ---
 data/

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- 导航：摄像头（暖灰机身 + 薰衣草镜头） -->
+  <g fill="none" stroke="#667B83" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3.5" y="9.5" width="25" height="16" rx="4"/>
+    <path d="M11 9.5l2-4h6l2 4"/>
+  </g>
+  <circle cx="16" cy="17.5" r="5" fill="none" stroke="#8B79B5" stroke-width="2.6"/>
+  <circle cx="16" cy="17.5" r="1.8" fill="#26ae89"/>
+</svg>

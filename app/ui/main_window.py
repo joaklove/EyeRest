@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from app.config import defaults
 from app.core.event_bus import EventBus, EventType
 from app.i18n import get_translator, tr
+from app.ui.camera import CameraPage
 from app.ui.dashboard import Dashboard
 from app.ui.settings import SettingsPage
 from app.ui.statistics import StatisticsPage
@@ -45,7 +46,8 @@ logger = get_logger(__name__)
 _NAV_ITEMS = [
     # (i18n key, 插画资产名, page index)
     ("nav.dashboard", "nav_home", 0),
-    ("nav.settings", "nav_settings", 2),   # 顺序：首页→设置→统计→关于
+    ("nav.settings", "nav_settings", 2),   # 顺序：首页→设置→摄像头→统计→关于
+    ("nav.camera", "nav_camera", 4),
     ("nav.statistics", "nav_stats", 1),
     ("nav.about", "nav_about", 3),
 ]
@@ -222,6 +224,7 @@ class MainWindow(QMainWindow):
         move_engine: Any = None,
         blink_stats_provider: Any = None,
         settings_hooks: Any = None,
+        habit_service: Any = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"{defaults.APP_NAME} v{defaults.APP_VERSION}")
@@ -240,13 +243,16 @@ class MainWindow(QMainWindow):
         self._blink_engine = blink_engine
         self._move_engine = move_engine
         self._blink_stats_provider = blink_stats_provider
+        self._habit_service = habit_service
         self._settings_hooks = settings_hooks or {}
         self._force_close: bool = False
         self._refresh_timer: Optional[QTimer] = None
+        self._vision_controller: Any | None = None
 
         self._dashboard: Optional[Dashboard] = None
         self._stats_page: Optional[StatisticsPage] = None
         self._settings_page: Optional[SettingsPage] = None
+        self._camera_page: Optional[CameraPage] = None
         self._about_page: Optional[_AboutPage] = None
         self._placeholders: list[tuple[QLabel, str]] = []
 
@@ -288,6 +294,9 @@ class MainWindow(QMainWindow):
                 blink_engine=self._blink_engine,
                 move_engine=self._move_engine,
                 blink_stats_provider=self._blink_stats_provider,
+                habit_stats_provider=(
+                    self._habit_service.today if self._habit_service is not None else None
+                ),
                 settings_provider=(
                     self._break_service.get_all_settings
                     if self._break_service is not None
@@ -302,6 +311,7 @@ class MainWindow(QMainWindow):
         if self._statistics_service is not None:
             self._stats_page = StatisticsPage(
                 statistics_service=self._statistics_service,
+                habit_service=self._habit_service,
                 parent=self._stack,
             )
             self._stack.addWidget(self._stats_page)
@@ -323,6 +333,18 @@ class MainWindow(QMainWindow):
         # 第 3 页：About
         self._about_page = _AboutPage(self._stack)
         self._stack.addWidget(self._about_page)
+
+        # 第 4 页：独立摄像头监测页（保持原页面索引兼容）
+        if self._break_service is not None:
+            self._camera_page = CameraPage(
+                break_service=self._break_service,
+                parent=self._stack,
+                event_bus=self._event_bus,
+            )
+            self._settings_page.camera_page_requested.connect(self.show_camera_page)
+            self._stack.addWidget(self._camera_page)
+        else:
+            self._stack.addWidget(self._build_placeholder("main.camera_placeholder"))
 
         self.setCentralWidget(central)
 
@@ -370,7 +392,11 @@ class MainWindow(QMainWindow):
         )
         logo_col.addWidget(sub)
         logo_row.addLayout(logo_col)
-        layout.addLayout(logo_row)
+        self._brand_widget = QWidget(topbar)
+        brand_layout = QHBoxLayout(self._brand_widget)
+        brand_layout.setContentsMargins(0, 0, 0, 0)
+        brand_layout.addLayout(logo_row)
+        layout.addWidget(self._brand_widget)
         layout.addStretch(1)
 
         # 顶部胶囊导航
@@ -395,6 +421,14 @@ class MainWindow(QMainWindow):
         layout.addWidget(nav_shell)
         layout.addStretch(1)
 
+        # 随时可用的摄像头总开关；不离开当前页面。
+        self._camera_toggle_button = QPushButton(topbar)
+        self._camera_toggle_button.setObjectName("QuickCameraToggle")
+        self._camera_toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._camera_toggle_button.setMinimumHeight(34)
+        self._camera_toggle_button.clicked.connect(self._on_quick_camera_toggle)
+        layout.addWidget(self._camera_toggle_button)
+
         # 状态徽章
         self._status_badge = QLabel(f"●  {tr('main.state_active')}", topbar)
         self._status_badge.setStyleSheet(
@@ -410,7 +444,41 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._status_badge)
 
         self._nav_buttons[0].set_active(True)
+        self._update_camera_toggle()
         return topbar
+
+    def _on_quick_camera_toggle(self) -> None:
+        if self._break_service is None:
+            return
+        enabled = not bool(self._break_service.get_setting("camera_enabled", False))
+        self._break_service.set_setting("camera_enabled", enabled)
+        self._update_camera_toggle()
+        logger.info("顶栏摄像头开关=%s", enabled)
+
+    def _update_camera_toggle(self) -> None:
+        button = getattr(self, "_camera_toggle_button", None)
+        if button is None or self._break_service is None:
+            return
+        enabled = bool(self._break_service.get_setting("camera_enabled", False))
+        button.setText(tr("camera.quick_off" if enabled else "camera.quick_on"))
+        button.setToolTip(
+            tr("camera.turn_off_hint" if enabled else "camera.turn_on_hint")
+        )
+        button.setStyleSheet(
+            f"QPushButton#QuickCameraToggle {{ background-color: "
+            f"{tokens.PRIMARY_SOFT if enabled else tokens.BG_SURFACE};"
+            f" color: {tokens.PRIMARY_TEXT if enabled else tokens.TEXT_SECONDARY};"
+            f" border: 1px solid {tokens.BORDER if not enabled else tokens.PRIMARY};"
+            f" border-radius: {tokens.RADIUS_PILL}px; padding: 6px 12px;"
+            f" font-size: {tokens.CAPTION}px; font-weight: {tokens.WEIGHT_BOLD}; }}"
+            f"QPushButton#QuickCameraToggle:hover {{ border-color: {tokens.PRIMARY}; }}"
+        )
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        super().resizeEvent(event)
+        brand = getattr(self, "_brand_widget", None)
+        if brand is not None:
+            brand.setVisible(self.width() >= 1080)
 
     def _build_placeholder(self, text_key: str) -> QWidget:
         """占位页（依赖缺失时显示）。"""
@@ -459,6 +527,7 @@ class MainWindow(QMainWindow):
         if self._dashboard is not None:
             self._dashboard.update_display()
         self._refresh_status_badge()
+        self._update_camera_toggle()
 
     def _refresh_status_badge(self) -> None:
         """刷新顶部状态徽章。"""
@@ -516,6 +585,45 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # 快捷操作处理
     # ------------------------------------------------------------------
+    def update_vision_status(self, status: str, error: str = "") -> None:
+        """把摄像头状态转发到独立页面。"""
+        if self._camera_page is not None:
+            self._camera_page.set_vision_status(status, error)
+
+    def connect_vision_controller(self, controller: Any) -> None:
+        """接线现有视觉线程的同源帧；不会创建第二个摄像头。"""
+        if self._vision_controller is not None:
+            for signal, slot in (
+                (self._vision_controller.frame_received, self._on_camera_frame),
+                (self._vision_controller.plan_changed, self._on_reminder_plan),
+            ):
+                try:
+                    signal.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+        self._vision_controller = controller
+        controller.frame_received.connect(self._on_camera_frame)
+        controller.plan_changed.connect(self._on_reminder_plan)
+        self._on_reminder_plan(controller.reminder_plan)
+        if self._camera_page is not None:
+            self._camera_page.recalibrate_requested.connect(controller.recalibrate)
+            self._camera_page.plan_refresh_requested.connect(controller.refresh_reminder_plan)
+
+    def _refresh_reminder_plan(self) -> None:
+        if self._vision_controller is not None:
+            self._on_reminder_plan(self._vision_controller.reminder_plan)
+
+    def _on_reminder_plan(self, plan: Any) -> None:
+        if self._camera_page is not None:
+            self._camera_page.set_reminder_plan(plan)
+
+    def _on_camera_frame(self, frame: object) -> None:
+        if (
+            self._camera_page is not None
+            and self._camera_page.camera_preview_active
+        ):
+            self._camera_page.update_camera_frame(frame)
+
     def connect_dashboard_actions(self) -> None:
         if self._dashboard is None:
             return
@@ -596,6 +704,9 @@ class MainWindow(QMainWindow):
             self._sidebar_tagline.setText(tr("sidebar.tagline"))
         if self._about_page is not None:
             self._about_page.retranslate_ui()
+        if self._camera_page is not None:
+            self._camera_page.retranslate_ui()
+        self._update_camera_toggle()
         self._refresh_status_badge()
 
     def _on_language_changed(self, lang: str) -> None:
@@ -604,12 +715,28 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # 窗口事件
     # ------------------------------------------------------------------
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        super().showEvent(event)
+        if self._camera_page is not None:
+            self._camera_page.set_camera_preview_active(True)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
+        if self._camera_page is not None:
+            self._camera_page.set_camera_preview_active(False)
+        super().hideEvent(event)
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt 命名)
         if self._force_close:
             logger.info("主窗口真正关闭")
             if self._refresh_timer is not None:
                 self._refresh_timer.stop()
-            for page in (self._dashboard, self._stats_page, self._settings_page):
+            for page in (
+                self._dashboard,
+                self._stats_page,
+                self._settings_page,
+                self._camera_page,
+                self._about_page,
+            ):
                 if page is not None and hasattr(page, "cleanup"):
                     page.cleanup()
             get_translator().remove_listener(self._on_language_changed)
@@ -692,3 +819,12 @@ class MainWindow(QMainWindow):
     def show_settings(self) -> None:
         self._switch_page(2)
         logger.info("打开设置页")
+
+    def show_camera_page(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        self._switch_page(4)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        logger.info("打开摄像头页")

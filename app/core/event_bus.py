@@ -64,6 +64,9 @@ class EventType(str, Enum):
     # 不再发布"完成/跳过"语义的眨眼事件（数据真实性原则）。保留枚举值兼容旧订阅。
     BLINK_COMPLETED = "blink_completed"
     BLINK_SKIPPED = "blink_skipped"
+    # 本地摄像头视觉事件（Qt 主线程发布，不携带图像或关键点）
+    VISION_STATUS_CHANGED = "vision_status_changed"
+    VISION_EVENT = "vision_event"
 
 
 # 回调类型：接收一个可选 data 参数，不返回值

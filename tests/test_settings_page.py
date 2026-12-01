@@ -16,6 +16,7 @@ from unittest import mock
 # 必须在导入 PySide6 之前设置 offscreen 平台
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from app.config.settings_store import JsonSettingsStore  # noqa: E402
@@ -83,8 +84,7 @@ class TestSettingsPage(unittest.TestCase):
     # 页面创建
     # ------------------------------------------------------------------
     def test_page_creates_with_all_controls(self) -> None:
-        """页面应创建所有配置控件。"""
-        # 13 个 SpinBox 字段（含 V1.0 Blink Cycle / Move）
+        """通用设置页保留业务控件，摄像头选项集中在独立页面。"""
         self.assertEqual(len(self.page._spinboxes), 13)
         expected_spin_keys = {
             "short_work_duration", "short_break_duration",
@@ -96,7 +96,6 @@ class TestSettingsPage(unittest.TestCase):
         }
         self.assertEqual(set(self.page._spinboxes.keys()), expected_spin_keys)
 
-        # 9 个 CheckBox 字段（四层节奏开关 + 通知 + 系统行为）
         self.assertEqual(len(self.page._checkboxes), 9)
         expected_check_keys = {
             "blink_enabled", "look_away_enabled", "move_enabled",
@@ -416,6 +415,15 @@ class TestSettingsPage(unittest.TestCase):
         combo = self.page._combos["cue_position"]
         combo.setCurrentIndex(combo.findData("custom"))
         self.assertEqual(requested, ["open"])
+
+    def test_camera_entry_opens_dedicated_page(self) -> None:
+        requested: list[bool] = []
+        self.page.camera_page_requested.connect(lambda: requested.append(True))
+
+        self.page._camera_link_button.click()
+
+        self.assertEqual(requested, [True])
+        self.assertEqual(self.page._camera_link_button.text(), "打开摄像头页面")
 
 
 if __name__ == "__main__":

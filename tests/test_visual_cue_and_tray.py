@@ -101,6 +101,39 @@ class TestTrayRegressions(unittest.TestCase):
             ],
         )
 
+    def test_camera_toggle_waits_for_real_setting_state(self) -> None:
+        self.tray._build_context_menu()
+        requested: list[bool] = []
+        self.tray.camera_toggle_requested.connect(requested.append)
+        action = self.tray._camera_action
+        assert action is not None
+
+        action.trigger()
+
+        self.assertEqual(requested, [True])
+        self.assertFalse(action.isChecked())
+        self.assertEqual(action.text(), "开启摄像头")
+
+        self.bus.publish(
+            EventType.SETTINGS_CHANGED,
+            {"key": "camera_enabled", "value": True},
+        )
+        self.assertTrue(action.isChecked())
+        self.assertEqual(action.text(), "关闭摄像头")
+
+        action.trigger()
+        self.assertEqual(requested, [True, False])
+        self.assertTrue(action.isChecked())
+
+    def test_camera_page_action_opens_main_window_page(self) -> None:
+        self.tray._build_context_menu()
+        action = self.tray._camera_page_action
+        assert action is not None
+
+        action.trigger()
+
+        self.window.show_camera_page.assert_called_once_with()
+
 
 class TestTranslationRegressions(unittest.TestCase):
     def test_language_tables_have_identical_keys(self) -> None:

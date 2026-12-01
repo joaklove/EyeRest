@@ -56,6 +56,16 @@ class BreakService:
         "move_enabled": default_constants.MOVE_ENABLED,                    # 启用活动提醒
         "move_interval": default_constants.MOVE_INTERVAL,                  # 45 分钟
         "move_duration": default_constants.MOVE_DURATION,                  # 建议 3 分钟
+        # --- 本地摄像头监测（默认关闭）---
+        "camera_enabled": default_constants.CAMERA_ENABLED,
+        "camera_index": default_constants.CAMERA_INDEX,
+        "camera_sedentary_enabled": default_constants.CAMERA_SEDENTARY_ENABLED,
+        "camera_posture_enabled": default_constants.CAMERA_POSTURE_ENABLED,
+        "camera_blink_enabled": default_constants.CAMERA_BLINK_ENABLED,
+        "camera_blink_interval": default_constants.CAMERA_BLINK_INTERVAL,
+        "camera_smart_enabled": default_constants.CAMERA_SMART_ENABLED,
+        "camera_sensitivity": default_constants.CAMERA_SENSITIVITY,
+        "sedentary_interval": default_constants.CAMERA_SEDENTARY_INTERVAL,
         # --- 统一视觉组件（Skin / 位置 / 强度）---
         "cue_skin": default_constants.CUE_SKIN,                            # 极简眼睛
         "cue_position": default_constants.CUE_POSITION,                    # 底部中央

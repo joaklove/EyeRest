@@ -24,24 +24,33 @@
 
 import os
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 a = Analysis(
     ['app/main.py'],
     pathex=[],
     binaries=[],
     datas=[
-        ('app/assets', 'app/assets'),  # 图标资源（eyerest.svg）
+        ('app/assets', 'app/assets'),  # 图标、插画与 MediaPipe 模型
+        *collect_data_files(
+            'mediapipe',
+            includes=['**/*.dll', '**/*.fbs', '**/*.txt'],
+        ),  # 本地视觉推理原生库与元数据
     ],
     hiddenimports=[
         'PySide6.QtSvg',  # SVG 图标支持
         'PySide6.QtMultimedia',  # 提示音播放（QSoundEffect）
+        'cv2',
+        'mediapipe',
+        'mediapipe.tasks.python.core',
+        'mediapipe.tasks.python.vision',
+        'numpy',
         *collect_submodules('pynput'),  # pynput 平台后端为动态导入
     ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['tkinter', 'matplotlib', 'numpy', 'pandas', 'sqlalchemy'],
+    excludes=['tkinter', 'pandas', 'sqlalchemy'],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

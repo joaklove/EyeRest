@@ -66,9 +66,9 @@ logger = get_logger(__name__)
 
 #: 四层节奏的专属图标（minimal / cartoon 皮肤按 kind 区分，character 用吉祥物）
 _ICONS_BY_SKIN = {
-    "minimal": {"blink": "👁", "look_away": "🌿", "move": "🚶", "deep": "🧘"},
-    "cartoon": {"blink": "👀", "look_away": "🌿", "move": "🚶", "deep": "🧘"},
-    "character": {"blink": "🐼", "look_away": "🐼", "move": "🐼", "deep": "🐼"},
+    "minimal": {"blink": "👁", "look_away": "🌿", "move": "🚶", "deep": "🧘", "posture": "🪑"},
+    "cartoon": {"blink": "👀", "look_away": "🌿", "move": "🚶", "deep": "🧘", "posture": "🪑"},
+    "character": {"blink": "🐼", "look_away": "🐼", "move": "🐼", "deep": "🐼", "posture": "🐼"},
 }
 
 #: 强度三档：角色尺寸倍率 / 时长倍率
@@ -277,7 +277,7 @@ class VisualCuePopup(QWidget):
         """显示一次提示。
 
         Args:
-            kind: ``blink`` / ``look_away`` / ``move`` / ``deep``。
+            kind: ``blink`` / ``look_away`` / ``move`` / ``deep`` / ``posture``。
             with_text: 是否显示文字（眨眼周期内与仅动画交替）。
                 look_away / move / deep 始终显示文字。
             duration: 展示时长（秒），超时自动消失并发出 cue_finished。
@@ -298,7 +298,7 @@ class VisualCuePopup(QWidget):
 
         # 文案
         text_key = f"cue.{kind}"
-        show_text = with_text or kind in ("look_away", "move", "deep")
+        show_text = with_text or kind in ("look_away", "move", "deep", "posture")
         self._text.setText(tr(text_key) if show_text else "")
         self._text.setVisible(show_text)
         self._text.setStyleSheet(

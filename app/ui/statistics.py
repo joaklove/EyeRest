@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -40,6 +41,24 @@ _TABLE_HEADER_KEYS = [
     "stats.col_short",
     "stats.col_long",
     "stats.col_skipped",
+]
+
+_HABIT_TABLE_HEADER_KEYS = [
+    "stats.habit_col_date",
+    "stats.habit_col_blinks",
+    "stats.habit_col_posture",
+    "stats.habit_col_sedentary",
+    "stats.habit_col_standing",
+    "stats.habit_col_longest",
+]
+
+_HABIT_METRICS = [
+    ("blinks", "stats.habit_real_blinks", tokens.PRIMARY_TEXT),
+    ("rate", "stats.habit_blink_rate", tokens.INFO_DEEP),
+    ("posture", "stats.habit_posture", tokens.CORAL_DEEP),
+    ("sedentary", "stats.habit_sedentary", tokens.LAVENDER_TEXT),
+    ("standing", "stats.habit_standing", tokens.PRIMARY_TEXT),
+    ("longest", "stats.habit_longest", tokens.CORAL_DEEP),
 ]
 
 
@@ -343,18 +362,21 @@ class StatisticsPage(QWidget):
     布局：
         1. 顶部：标题 + 刷新按钮
         2. 汇总卡片行（4 个卡片横排）
-        3. 用眼趋势图（最近 7 天柱状图）
-        4. 休息趋势图（最近 7 天柱状图）
-        5. 详细数据表（最近 7 天）
+        3. 今日本地习惯分析 + 最近 7 天习惯报告
+        4. 用眼趋势图（最近 7 天柱状图）
+        5. 休息趋势图（最近 7 天柱状图）
+        6. 详细数据表（最近 7 天）
     """
 
     def __init__(
         self,
         statistics_service: StatisticsService,
         parent: Optional[QWidget] = None,
+        habit_service: Any = None,
     ) -> None:
         super().__init__(parent)
         self._service = statistics_service
+        self._habit_service = habit_service
         self._today_stats: dict[str, Any] = {}
         # 刷新按钮状态：idle / ok / fail（语言切换时还原对应文案）
         self._refresh_state: str = "idle"
@@ -456,6 +478,49 @@ class StatisticsPage(QWidget):
         # 区域标题缓存：(QLabel, i18n 键)，语言切换时刷新
         self._section_titles: list[tuple[QLabel, str]] = []
 
+        # 本地习惯分析：一张纸卡内放指标，不再嵌套小卡片
+        habit_section = self._build_section("stats.habit_title")
+        self._habit_subtitle = QLabel("", habit_section)
+        self._habit_subtitle.setWordWrap(True)
+        self._habit_subtitle.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: 11px; background: transparent;"
+        )
+        habit_section.layout().addWidget(self._habit_subtitle)
+
+        habit_grid = QGridLayout()
+        habit_grid.setHorizontalSpacing(20)
+        habit_grid.setVerticalSpacing(14)
+        self._habit_values: dict[str, QLabel] = {}
+        self._habit_metric_titles: list[tuple[QLabel, str]] = []
+        for index, (key, title_key, color) in enumerate(_HABIT_METRICS):
+            metric = QWidget(habit_section)
+            metric_layout = QVBoxLayout(metric)
+            metric_layout.setContentsMargins(0, 0, 0, 0)
+            metric_layout.setSpacing(2)
+            value_label = QLabel("--", metric)
+            value_label.setStyleSheet(
+                f"color: {color}; font-size: 22px; font-weight: bold; background: transparent;"
+            )
+            metric_layout.addWidget(value_label)
+            title_label = QLabel(tr(title_key), metric)
+            title_label.setWordWrap(True)
+            title_label.setStyleSheet(
+                f"color: {tokens.TEXT_SECONDARY}; font-size: 11px; background: transparent;"
+            )
+            metric_layout.addWidget(title_label)
+            self._habit_values[key] = value_label
+            self._habit_metric_titles.append((title_label, title_key))
+            habit_grid.addWidget(metric, index // 3, index % 3)
+        habit_section.layout().addLayout(habit_grid)
+
+        self._habit_insights_label = QLabel("", habit_section)
+        self._habit_insights_label.setWordWrap(True)
+        self._habit_insights_label.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; font-size: 12px; background: transparent;"
+        )
+        habit_section.layout().addWidget(self._habit_insights_label)
+        content_layout.addWidget(habit_section)
+
         # 用眼趋势图
         usage_section = self._build_section("stats.usage_trend_title")
         self._usage_chart = BarChartWidget(
@@ -483,6 +548,21 @@ class StatisticsPage(QWidget):
         )
         break_section.layout().addWidget(self._break_chart)
         content_layout.addWidget(break_section)
+
+        # 最近 7 天习惯报告（只读本地聚合 JSON）
+        habit_history_section = self._build_section("stats.habit_history_title")
+        self._habit_table = QTableWidget(0, 6, self)
+        self._habit_table.setHorizontalHeaderLabels(
+            [tr(key) for key in _HABIT_TABLE_HEADER_KEYS]
+        )
+        self._habit_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._habit_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self._habit_table.setAlternatingRowColors(True)
+        habit_header = self._habit_table.horizontalHeader()
+        habit_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        habit_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        habit_history_section.layout().addWidget(self._habit_table)
+        content_layout.addWidget(habit_history_section)
 
         # 详细数据表
         table_section = self._build_section("stats.details_title")
@@ -609,6 +689,7 @@ class StatisticsPage(QWidget):
             self._update_usage_chart()
             self._update_break_chart()
             self._update_table()
+            self._update_habits()
             self._refresh_state = "ok"
             self._refresh_btn.setText(self._refresh_btn_text())
             _log.debug("StatisticsPage 数据已刷新")
@@ -693,6 +774,89 @@ class StatisticsPage(QWidget):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self._table.setItem(row, col, item)
 
+    def _update_habits(self) -> None:
+        """更新今日本地习惯分析；只读取聚合报告。"""
+        report: dict[str, Any] = {}
+        if self._habit_service is not None:
+            report = self._habit_service.today()
+        metrics = report.get("metrics", {}) if isinstance(report, dict) else {}
+        analysis = report.get("analysis", {}) if isinstance(report, dict) else {}
+        monitoring = max(0.0, float(metrics.get("monitoring_seconds", 0.0)))
+        present = max(0.0, float(metrics.get("present_seconds", 0.0)))
+
+        if monitoring < 1.0:
+            self._habit_subtitle.setText(tr("stats.habit_empty"))
+        else:
+            self._habit_subtitle.setText(
+                tr(
+                    "stats.habit_monitoring",
+                    monitoring=self._format_minutes(monitoring),
+                    present=self._format_minutes(present),
+                )
+            )
+
+        blink_count = int(metrics.get("blink_count", 0))
+        posture_cues = int(metrics.get("posture_cue_count", 0))
+        posture_corrected = int(metrics.get("posture_corrected_count", 0))
+        values = {
+            "blinks": str(blink_count),
+            "rate": f"{float(analysis.get('blink_rate_per_minute', 0.0)):.1f}",
+            "posture": f"{posture_cues} / {posture_corrected}",
+            "sedentary": str(int(metrics.get("sedentary_cue_count", 0))),
+            "standing": str(int(metrics.get("standing_count", 0))),
+            "longest": f"{float(analysis.get('longest_seated_minutes', 0.0)):.1f}",
+        }
+        for key, value in values.items():
+            self._habit_values[key].setText(value if monitoring >= 1.0 else "--")
+
+        insights = analysis.get("insights", []) if isinstance(analysis, dict) else []
+        lines: list[str] = []
+        for insight in insights:
+            if not isinstance(insight, dict):
+                continue
+            code = str(insight.get("code", ""))
+            if not code:
+                continue
+            payload = {k: v for k, v in insight.items() if k != "code"}
+            lines.append(tr(f"stats.habit_insight_{code}", **payload))
+        if monitoring < 1.0:
+            lines = [tr("stats.habit_insight_waiting")]
+        elif not lines:
+            lines = [tr("stats.habit_insight_steady_rhythm")]
+        self._habit_insights_label.setText("\n".join(lines))
+        self._update_habit_history()
+
+    def _update_habit_history(self) -> None:
+        reports = self._habit_service.history(7) if self._habit_service is not None else []
+        self._habit_table.setRowCount(len(reports))
+        for row, report in enumerate(reports):
+            metrics = report.get("metrics", {})
+            analysis = report.get("analysis", {})
+            date_str = str(report.get("date", ""))
+            try:
+                from datetime import datetime
+
+                date_display = datetime.strptime(date_str, "%Y-%m-%d").strftime("%m-%d")
+            except (ValueError, TypeError):
+                date_display = date_str
+            values = [
+                date_display,
+                str(int(metrics.get("blink_count", 0))),
+                str(int(metrics.get("posture_cue_count", 0))),
+                str(int(metrics.get("sedentary_cue_count", 0))),
+                str(int(metrics.get("standing_count", 0))),
+                f"{float(analysis.get('longest_seated_minutes', 0.0)):.1f}",
+            ]
+            for col, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._habit_table.setItem(row, col, item)
+
+    @staticmethod
+    def _format_minutes(seconds: float) -> str:
+        minutes = max(0.0, seconds / 60.0)
+        return f"{minutes:.1f}".rstrip("0").rstrip(".")
+
     # ------------------------------------------------------------------
     # 语言切换
     # ------------------------------------------------------------------
@@ -708,6 +872,11 @@ class StatisticsPage(QWidget):
         self._table.setHorizontalHeaderLabels(
             [tr(key) for key in _TABLE_HEADER_KEYS]
         )
+        self._habit_table.setHorizontalHeaderLabels(
+            [tr(key) for key in _HABIT_TABLE_HEADER_KEYS]
+        )
+        for label, key in getattr(self, "_habit_metric_titles", []):
+            label.setText(tr(key))
         self._usage_chart.set_legend_labels(
             [tr("stats.legend_active"), tr("stats.legend_idle")]
         )
@@ -718,6 +887,7 @@ class StatisticsPage(QWidget):
                 tr("stats.legend_skipped"),
             ]
         )
+        self._update_habits()
 
     def _on_language_changed(self, lang: str) -> None:
         """语言变化监听回调。"""

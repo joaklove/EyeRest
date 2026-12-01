@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
-    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -137,6 +136,7 @@ _SECTION_DEFS: list[tuple[str, list[str], int]] = [
     ("settings.group_visual", [
         "cue_skin", "cue_position", "cue_intensity", "__intensity_hint__",
     ], 1),
+    ("settings.group_camera", ["__camera_link__"], 1),
     ("settings.group_sound", [
         "enable_sound", "__sound_rows__",
     ], 1),
@@ -174,6 +174,8 @@ class SettingsPage(QWidget):
 
     #: 设置保存后发射，携带本次保存的设置字典
     settings_changed = Signal(dict)
+    #: 打开独立摄像头页面
+    camera_page_requested = Signal()
     #: 用户在视觉分组选择「自定义」位置
     position_custom_requested = Signal()
     #: 用户选择了预设位置（点击即生效）
@@ -209,6 +211,8 @@ class SettingsPage(QWidget):
         self._sound_widgets: list[QWidget] = []
         self._preview_button: QPushButton | None = None
         self._intensity_hint: QLabel | None = None
+        self._camera_link_hint: QLabel | None = None
+        self._camera_link_button: QPushButton | None = None
         self._modified = False
 
         # 状态提示自动隐藏定时器
@@ -365,6 +369,10 @@ class SettingsPage(QWidget):
             group.setCheckable(True)
             group.setChecked(False)
             self._advanced_group = group
+        if title_key == "settings.group_camera":
+            self._build_camera_group_content(group, keys)
+            self._groups.append((group, title_key))
+            return group
         form = QFormLayout(group)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setHorizontalSpacing(12)
@@ -391,6 +399,36 @@ class SettingsPage(QWidget):
 
         self._groups.append((group, title_key))
         return group
+
+    def _build_camera_group_content(
+        self,
+        group: QGroupBox,
+        keys: list[str],
+    ) -> None:
+        """保留设置页入口；摄像头选项和画面集中在独立页面。"""
+        del keys
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self._camera_link_hint = QLabel(tr("settings.camera_link_hint"), group)
+        self._camera_link_hint.setWordWrap(True)
+        self._camera_link_hint.setStyleSheet(
+            f"color: {tokens.TEXT_SECONDARY}; font-size: 12px;"
+        )
+        layout.addWidget(self._camera_link_hint)
+        self._camera_link_button = QPushButton(tr("settings.camera_open_page"), group)
+        self._camera_link_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._camera_link_button.setStyleSheet(
+            f"QPushButton {{ background-color: {tokens.PRIMARY_SOFT};"
+            f" color: {tokens.PRIMARY_TEXT}; border: 1px solid {tokens.BORDER};"
+            f" border-radius: {tokens.RADIUS_BUTTON}px;"
+            f" padding: {tokens.BUTTON_PAD_V}px {tokens.BUTTON_PAD_H}px;"
+            f" font-size: 13px; font-weight: bold; }}"
+            f"QPushButton:hover {{ border-color: {tokens.PRIMARY}; }}"
+        )
+        self._camera_link_button.clicked.connect(self.camera_page_requested.emit)
+        layout.addWidget(self._camera_link_button)
+
 
     def _build_language_group(self, parent: QWidget) -> QGroupBox:
         """构建语言选择分组（即时生效，弱化样式）。"""
@@ -781,6 +819,10 @@ class SettingsPage(QWidget):
             self._preview_button.setText(f"▶ {tr('settings.preview')}")
         if self._intensity_hint is not None:
             self._intensity_hint.setText(tr("settings.intensity_hint"))
+        if self._camera_link_hint is not None:
+            self._camera_link_hint.setText(tr("settings.camera_link_hint"))
+        if self._camera_link_button is not None:
+            self._camera_link_button.setText(tr("settings.camera_open_page"))
         for key, label_key, items in _COMBO_FIELDS:
             if key in self._combo_labels:
                 self._combo_labels[key].setText(tr(label_key))

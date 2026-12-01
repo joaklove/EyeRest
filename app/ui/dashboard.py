@@ -236,6 +236,7 @@ class Dashboard(QWidget):
         blink_engine: Any = None,
         move_engine: Any = None,
         blink_stats_provider: Any = None,
+        habit_stats_provider: Any = None,
         settings_provider: Any = None,
     ) -> None:
         super().__init__(parent)
@@ -248,6 +249,7 @@ class Dashboard(QWidget):
         self._blink = blink_engine
         self._move = move_engine
         self._blink_stats = blink_stats_provider
+        self._habit_stats = habit_stats_provider
         #: 设置读取回调（MainWindow 传入 break_service.get_all_settings），
         #: 用于快捷设置入口显示当前值
         self._settings_provider = settings_provider
@@ -272,6 +274,7 @@ class Dashboard(QWidget):
         self._next_note_label: Optional[QLabel] = None
         self._harvest_title_label: Optional[QLabel] = None
         self._harvest_note_label: Optional[QLabel] = None
+        self._habit_summary_label: Optional[QLabel] = None
         # 今日数据三列的取值标签由 legacy 别名暴露（见 _build_today_card）：
         # ``_break_count_label`` → 远眺、``_skipped_label`` → 活动、``_natural_label`` → 长休。
         # 三列各自取独立数据源，不再共用一个求和值。
@@ -788,6 +791,15 @@ class Dashboard(QWidget):
         )
         layout.addWidget(note)
 
+        self._habit_summary_label = QLabel("", card)
+        self._habit_summary_label.setWordWrap(True)
+        self._habit_summary_label.setStyleSheet(
+            f"color: {tokens.TEXT_PRIMARY}; font-size: 11px;"
+            f" font-weight: {tokens.WEIGHT_BOLD}; background: rgba(255, 255, 255, 0.16);"
+            f" border-radius: 8px; padding: 5px 7px;"
+        )
+        layout.addWidget(self._habit_summary_label)
+
         row = QHBoxLayout()
         row.setSpacing(2)
         self._active_tile = _HarvestStat(tr("dashboard.stat_active"), "--", card)
@@ -1154,6 +1166,35 @@ class Dashboard(QWidget):
             leaf.setStyleSheet(
                 f"QLabel {{ background-color: {color}; border-radius: 7px 2px 7px 2px; }}"
             )
+        self._refresh_habit_summary()
+
+    def _refresh_habit_summary(self) -> None:
+        if self._habit_summary_label is None:
+            return
+        if self._habit_stats is None:
+            self._habit_summary_label.clear()
+            self._habit_summary_label.hide()
+            return
+        try:
+            report = self._habit_stats()
+            metrics = report.get("metrics", {}) if isinstance(report, dict) else {}
+            if float(metrics.get("monitoring_seconds", 0.0)) < 1.0:
+                self._habit_summary_label.setText(tr("dashboard.habit_empty"))
+            else:
+                self._habit_summary_label.setText(
+                    tr(
+                        "dashboard.habit_summary",
+                        blinks=int(metrics.get("blink_count", 0)),
+                        posture=int(metrics.get("posture_cue_count", 0)),
+                        sedentary=int(metrics.get("sedentary_cue_count", 0)),
+                        standing=int(metrics.get("standing_count", 0)),
+                    )
+                )
+            self._habit_summary_label.show()
+        except Exception:  # noqa: BLE001
+            logger.exception("获取每日习惯摘要失败")
+            self._habit_summary_label.clear()
+            self._habit_summary_label.hide()
 
     # ------------------------------------------------------------------
     # 容错辅助

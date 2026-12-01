@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sys
+from time import monotonic
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
@@ -37,6 +38,7 @@ from app.core.screen_session import ScreenSessionEngine  # noqa: E402
 from app.core.state_machine import StateMachine  # noqa: E402
 from app.core.timer_engine import TimerEngine  # noqa: E402
 from app.services.break_service import BreakService  # noqa: E402
+from app.services.habit_service import HabitService  # noqa: E402
 from app.services.notification_service import NotificationService  # noqa: E402
 from app.services.sound_service import SoundService  # noqa: E402
 from app.services.statistics_service import StatisticsService  # noqa: E402
@@ -53,6 +55,9 @@ from app.utils.logger import get_logger, shutdown_logging  # noqa: E402
 from app.windows import fullscreen_detector  # noqa: E402
 from app.windows.power_monitor import PowerMonitor  # noqa: E402
 from app.windows.session_monitor import SessionMonitor  # noqa: E402
+from app.vision.controller import VisionController  # noqa: E402
+from app.vision.smart_reminders import HabitReminderAdvisor  # noqa: E402
+from app.vision.models import VisionEventType, VisionStatus  # noqa: E402
 
 logger = get_logger(__name__)
 
@@ -96,6 +101,9 @@ def main() -> int:
 
     break_service = BreakService(event_bus=event_bus)
     settings = break_service.get_all_settings()
+    habit_service = HabitService()
+    habit_service.set_sedentary_threshold_seconds(settings["sedentary_interval"])
+    logger.info("本地每日习惯分析已初始化（目录: %s）", habit_service.directory)
     logger.info("BreakService 已初始化（配置: %s）", get_settings_store().path)
 
     # ------------------------------------------------------------------
@@ -237,6 +245,7 @@ def main() -> int:
     #   3. 休息引擎（基于暴露时间判定警告 / 短休息 / 长休息）
     # 位置编辑模式标志（自定义位置时暂停四层节奏）
     editing_position = {"active": False}
+    vision: VisionController | None = None
 
     def _on_tick() -> None:
         # 位置编辑与用户暂停期间冻结全部节奏；屏幕会话本身也会校准恢复基准，
@@ -279,6 +288,7 @@ def main() -> int:
     # 每次 SETTINGS_CHANGED 都读取权威最新设置并同步到引擎与活动监控器
     def _on_settings_changed(_data: object) -> None:
         latest = break_service.get_all_settings()
+        habit_service.set_sedentary_threshold_seconds(latest["sedentary_interval"])
         break_engine.update_settings(latest)
         activity_monitor.update_thresholds(
             latest["idle_threshold"], latest["natural_rest_threshold"]
@@ -317,6 +327,13 @@ def main() -> int:
             volume=latest["sound_volume"],
             intensity=latest["cue_intensity"],
         )
+        vision.apply_settings(
+            latest,
+            suspended=editing_position["active"]
+            or system_suspended["active"]
+            or state_machine.get_state().name in ("PAUSED", "LOCKED", "SLEEP"),
+        )
+        _sync_timed_fallbacks()
         logger.info("设置已热更新到运行中的引擎")
 
     event_bus.subscribe(EventType.SETTINGS_CHANGED, _on_settings_changed)
@@ -358,15 +375,23 @@ def main() -> int:
     # 唤醒 / 解锁后重新开始一段新会话（不把锁屏时间算作用眼）。
     def _on_system_locked(_data: object) -> None:
         screen_session.on_system_lock()
+        system_suspended["active"] = True
+        _update_vision_suspension()
 
     def _on_system_unlocked(_data: object) -> None:
         screen_session.on_system_unlock()
+        system_suspended["active"] = False
+        _update_vision_suspension()
 
     def _on_system_sleep(_data: object) -> None:
         screen_session.on_system_sleep()
+        system_suspended["active"] = True
+        _update_vision_suspension()
 
     def _on_system_wake(_data: object) -> None:
         screen_session.on_system_wake()
+        system_suspended["active"] = False
+        _update_vision_suspension()
 
     for _evt, _handler in (
         (EventType.SYSTEM_LOCK, _on_system_locked),
@@ -390,6 +415,7 @@ def main() -> int:
         usage_service=usage_service,
         statistics_service=statistics_service,
         break_service=break_service,
+        habit_service=habit_service,
         event_bus=event_bus,
         # V1.0：Dashboard 展示四层节奏与屏幕暴露时长
         screen_session_engine=screen_session,
@@ -434,6 +460,127 @@ def main() -> int:
         settings["cue_pos_monitor"],
     )
 
+    vision = VisionController(
+        app,
+        advisor=HabitReminderAdvisor(habit_service.history),
+    )
+    window.connect_vision_controller(vision)
+    system_suspended = {"active": False}
+    last_blink_at = monotonic()
+
+    def _update_vision_suspension() -> None:
+        if vision is None:
+            return
+        vision.set_suspended(
+            editing_position["active"]
+            or system_suspended["active"]
+            or state_machine.get_state().name in ("PAUSED", "LOCKED", "SLEEP")
+        )
+
+    def _sync_timed_fallbacks() -> None:
+        """视觉可用时停用对应的固定节奏，失败时无缝恢复。"""
+        latest = break_service.get_all_settings()
+        monitoring = vision.is_monitoring
+        visual_blink = monitoring and latest["camera_blink_enabled"] and vision.blink_tracking_available
+        visual_move = monitoring and latest["camera_sedentary_enabled"] and vision.recognition_available
+        blink_engine.update_settings(
+            enabled=latest["blink_enabled"] and not visual_blink,
+        )
+        move_engine.update_settings(
+            enabled=latest["move_enabled"] and not visual_move,
+        )
+
+    def _on_vision_status(status: VisionStatus) -> None:
+        habit_service.record_status(status)
+        error = ""
+        if status is VisionStatus.ERROR:
+            error = vision.error_message
+        window.update_vision_status(status.value, str(error or ""))
+        event_bus.publish(
+            EventType.VISION_STATUS_CHANGED, {"status": status.value, "error": error}
+        )
+        _sync_timed_fallbacks()
+
+    def _on_vision_event(event: object) -> None:
+        """视觉事件已在主线程；统一调度，避免打断正在进行的休息。"""
+        if not vision.is_monitoring or not hasattr(event, "type"):
+            return
+        habit_service.record_event(event)
+        event_bus.publish(EventType.VISION_EVENT, event)
+        event_type = event.type
+        latest = break_service.get_all_settings()
+        if visual_cue.is_cue_visible() or break_engine.is_break_in_progress():
+            return
+        if event_type is VisionEventType.BLINK_DETECTED:
+            nonlocal last_blink_at
+            last_blink_at = monotonic()
+            _record("blink")
+        elif event_type is VisionEventType.PRESENCE_CHANGED and str(
+            event.data.get("state")
+        ) == "away":
+            last_blink_at = monotonic()
+        elif event_type is VisionEventType.POSTURE_CORRECTED:
+            _record("posture_corrected")
+        elif event_type is VisionEventType.STANDING_DETECTED:
+            _record("standing")
+            move_engine.complete_activity()
+            last_blink_at = monotonic()
+        elif (
+            event_type is VisionEventType.POSTURE_CUE
+            and latest["camera_posture_enabled"]
+        ):
+            _record("posture_cue")
+            visual_cue.show_cue(kind="posture", duration=6.0)
+            sound.play("move")
+        elif (
+            event_type is VisionEventType.SEDENTARY_CUE
+            and latest["camera_sedentary_enabled"]
+        ):
+            _record("move")
+            visual_cue.show_cue(kind="move", duration=8.0)
+            sound.play("move")
+
+    def _check_camera_blink() -> None:
+        nonlocal last_blink_at
+        if not vision.is_monitoring or visual_cue.is_cue_visible():
+            return
+        if break_engine.is_break_in_progress() or editing_position["active"]:
+            last_blink_at = monotonic()
+            return
+        latest = break_service.get_all_settings()
+        if not (
+            latest["camera_blink_enabled"]
+            and vision.blink_tracking_available
+            and screen_session.state is not None
+            and screen_session.state.name == "ON"
+            and monotonic() - last_blink_at
+            >= max(5.0, float(vision.reminder_plan.blink_interval_seconds))
+        ):
+            if not vision.blink_tracking_available:
+                # 无脸、眼睛不可见或推理停顿时不能把离线时间算作未眨眼。
+                last_blink_at = monotonic()
+            return
+        last_blink_at = monotonic()
+        _record("blink_cue")
+        visual_cue.show_cue(kind="blink", duration=3.0)
+
+    def _on_vision_timer() -> None:
+        _check_camera_blink()
+        _sync_timed_fallbacks()
+        try:
+            habit_service.tick(vision.health_snapshot if vision.is_monitoring else None)
+        except Exception:  # noqa: BLE001
+            logger.exception("累计本地习惯分析失败")
+
+    vision.status_changed.connect(_on_vision_status)
+    vision.event_received.connect(_on_vision_event)
+    vision_timer = QTimer(app)
+    vision_timer.setInterval(500)
+    vision_timer.timeout.connect(_on_vision_timer)
+    vision_timer.start()
+    vision.apply_settings(settings)
+    _sync_timed_fallbacks()
+
     # 用户暂停可能来自托盘、Dashboard 或自动恢复定时器线程。所有 Qt 操作
     # 统一经信号桥回到主线程，避免在 threading.Timer 回调里直接修改窗口。
     state_bridge = _StateBridge(app)
@@ -442,11 +589,13 @@ def main() -> int:
         if paused:
             screen_session.pause()
             move_engine.pause()
+            vision.set_suspended(True)
             visual_cue.hide_cue()
             warning_popup.hide_warning()
-        elif not editing_position["active"]:
+        elif not editing_position["active"] and not system_suspended["active"]:
             screen_session.resume()
             move_engine.resume()
+            _update_vision_suspension()
 
     def _on_state_machine_changed(data: object) -> None:
         if not isinstance(data, dict):
@@ -457,6 +606,8 @@ def main() -> int:
             state_bridge.pause_changed.emit(True)
         elif old_state == "PAUSED":
             state_bridge.pause_changed.emit(False)
+        if new_state in ("LOCKED", "SLEEP") or old_state in ("LOCKED", "SLEEP"):
+            _update_vision_suspension()
 
     state_bridge.pause_changed.connect(_apply_pause_state)
     event_bus.subscribe(EventType.STATE_CHANGED, _on_state_machine_changed)
@@ -585,6 +736,7 @@ def main() -> int:
         if state_machine.get_state().name != "PAUSED":
             screen_session.resume()
             move_engine.resume()
+        _update_vision_suspension()
         logger.info("位置编辑结束，护眼节奏已恢复")
 
     position_editor.position_saved.connect(_on_position_saved)
@@ -601,6 +753,7 @@ def main() -> int:
         visual_cue.hide_cue()
         screen_session.pause()
         move_engine.pause()
+        _update_vision_suspension()
         latest = break_service.get_all_settings()
         position_editor.open_editor(
             skin=str(latest.get("cue_skin") or "minimal"),
@@ -715,11 +868,14 @@ def main() -> int:
         try:
             usage_service.end_session()
             stats_store.flush()
-            logger.info("使用会话已结束，统计已落盘")
+            habit_service.flush()
+            logger.info("使用会话已结束，统计与习惯报告已落盘")
         except Exception:  # noqa: BLE001
             logger.exception("结束使用会话失败")
         # 停止休息引擎与定时器
         tick_timer.stop()
+        vision_timer.stop()
+        vision.shutdown()
         break_engine.stop()
         blink_engine.reset()
         # 停止系统事件监听
@@ -752,6 +908,13 @@ def main() -> int:
             window.show_settings()
 
     tray.settings_requested.connect(_on_settings_requested)
+
+    def _on_camera_toggle_requested(enabled: bool) -> None:
+        break_service.set_setting("camera_enabled", bool(enabled))
+
+    tray.camera_toggle_requested.connect(_on_camera_toggle_requested)
+    tray.camera_page_requested.connect(window.show_camera_page)
+    tray.set_camera_enabled(bool(break_service.get_setting("camera_enabled", False)))
 
     # 进入 Qt 事件循环
     exit_code = app.exec()

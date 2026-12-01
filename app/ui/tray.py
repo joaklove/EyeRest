@@ -106,6 +106,8 @@ class TrayIcon(QObject):
     settings_requested = Signal()
     # 立即休息请求（由 main 调用 BreakEngine，避免绕过状态与调度）
     break_now_requested = Signal()
+    camera_toggle_requested = Signal(bool)
+    camera_page_requested = Signal()
 
     def __init__(self, main_window, event_bus: EventBus | None = None) -> None:
         super().__init__()
@@ -132,12 +134,16 @@ class TrayIcon(QObject):
         self._game_mode_action: QAction | None = None
         self._open_action: QAction | None = None
         self._settings_action: QAction | None = None
+        self._camera_action: QAction | None = None
+        self._camera_page_action: QAction | None = None
+        self._camera_enabled = False
         self._quit_action: QAction | None = None
 
         # 订阅事件
         if self._event_bus is not None:
             self._event_bus.subscribe(EventType.STATE_CHANGED, self._on_state_changed)
             self._event_bus.subscribe(EventType.APP_RESUME, self._on_app_resume)
+            self._event_bus.subscribe(EventType.SETTINGS_CHANGED, self._on_settings_changed)
 
         # 语言切换时刷新菜单
         get_translator().add_listener(self._on_language_changed)
@@ -286,6 +292,17 @@ class TrayIcon(QObject):
 
         self._menu.addSeparator()
 
+        # 随时开关摄像头；实际状态由设置事件同步，不提前乐观修改。
+        self._camera_action = QAction(tr("tray.camera_off"), self._menu)
+        self._camera_action.setCheckable(True)
+        self._camera_action.setChecked(self._camera_enabled)
+        self._camera_action.triggered.connect(self._on_camera_toggle)
+        self._menu.addAction(self._camera_action)
+        self._camera_page_action = QAction(tr("tray.camera_page"), self._menu)
+        self._camera_page_action.triggered.connect(self._on_camera_page)
+        self._menu.addAction(self._camera_page_action)
+        self._menu.addSeparator()
+
         # 立即休息
         self._break_now_action = QAction(tr("common.rest_now"), self._menu)
         self._break_now_action.triggered.connect(self._on_break_now)
@@ -400,6 +417,29 @@ class TrayIcon(QObject):
         else:
             self.settings_requested.emit()
 
+    def set_camera_enabled(self, enabled: bool) -> None:
+        """同步真实摄像头开关状态与菜单可读文案。"""
+        self._camera_enabled = bool(enabled)
+        if self._camera_action is not None:
+            self._camera_action.setChecked(self._camera_enabled)
+            self._camera_action.setText(
+                tr("tray.camera_on" if self._camera_enabled else "tray.camera_off")
+            )
+
+    def _on_camera_toggle(self, checked: bool) -> None:
+        logger.info("托盘菜单: 摄像头开关=%s", checked)
+        self.camera_toggle_requested.emit(bool(checked))
+        # QAction 在 triggered 前已自动切换勾选；未收到真实设置事件时恢复原状。
+        if self._camera_action is not None:
+            self._camera_action.setChecked(self._camera_enabled)
+
+    def _on_camera_page(self) -> None:
+        self._show_main_window()
+        if hasattr(self._main_window, "show_camera_page"):
+            self._main_window.show_camera_page()
+        else:
+            self.camera_page_requested.emit()
+
     def _on_quit(self) -> None:
         """退出应用。"""
         logger.info("托盘菜单: 退出")
@@ -480,6 +520,12 @@ class TrayIcon(QObject):
             self._open_action.setText(tr("tray.open_app"))
         if self._settings_action is not None:
             self._settings_action.setText(tr("nav.settings"))
+        if self._camera_action is not None:
+            self._camera_action.setText(
+                tr("tray.camera_on" if self._camera_enabled else "tray.camera_off")
+            )
+        if self._camera_page_action is not None:
+            self._camera_page_action.setText(tr("tray.camera_page"))
         if self._quit_action is not None:
             self._quit_action.setText(tr("tray.quit"))
         # 状态 / 有效使用 / 下一次休息项与 tooltip 一并刷新
@@ -520,6 +566,17 @@ class TrayIcon(QObject):
             if kwargs:
                 self.update_status(**kwargs)
 
+    def _on_settings_changed(self, data) -> None:
+        """设置事件同步摄像头开关，兼容单键与批量保存载荷。"""
+        if not isinstance(data, dict):
+            return
+        if data.get("key") == "camera_enabled":
+            self.set_camera_enabled(bool(data.get("value", False)))
+            return
+        settings = data.get("settings")
+        if isinstance(settings, dict) and "camera_enabled" in settings:
+            self.set_camera_enabled(bool(settings["camera_enabled"]))
+
     def _on_app_resume(self, data) -> None:
         """处理 AppResume 事件。"""
         logger.debug("收到 AppResume: %s", data)
@@ -534,6 +591,7 @@ class TrayIcon(QObject):
         if self._event_bus is not None:
             self._event_bus.unsubscribe(EventType.STATE_CHANGED, self._on_state_changed)
             self._event_bus.unsubscribe(EventType.APP_RESUME, self._on_app_resume)
+            self._event_bus.unsubscribe(EventType.SETTINGS_CHANGED, self._on_settings_changed)
         if self._tray is not None:
             self._tray.hide()
             self._tray.deleteLater()
