@@ -52,6 +52,29 @@ class TestVisualCueRegressions(unittest.TestCase):
         self.assertEqual(self.cue._hide_timer.interval(), 20_000)
         self.assertTrue(self.cue._countdown_timer.isActive())
 
+    def test_micro_glow_has_no_text_and_low_opacity(self) -> None:
+        # posture 类型默认强制带文字；micro 必须覆盖这条规则。
+        self.cue.show_cue(kind="posture", micro=True, duration=1.2)
+        self.assertFalse(self.cue._text.isVisible())
+        self.assertEqual(self.cue._text.text(), "")
+        self.assertTrue(self.cue._micro)
+        from PySide6.QtCore import QAbstractAnimation
+
+        self.assertEqual(self.cue._breath.state(), QAbstractAnimation.State.Stopped)
+        self.assertLess(self.cue._opacity.opacity(), 0.6)
+        self.assertEqual(self.cue._hide_timer.interval(), 1200)
+
+    def test_explicit_text_overrides_i18n_lookup(self) -> None:
+        self.cue.show_cue(kind="posture", text="把屏幕抬平，头收回来")
+        self.assertTrue(self.cue._text.isVisible())
+        self.assertEqual(self.cue._text.text(), "把屏幕抬平，头收回来")
+
+    def test_normal_posture_still_shows_text(self) -> None:
+        # 回归：非 micro 的 posture 仍带文字，不能被 micro 改动破坏。
+        self.cue.show_cue(kind="posture", duration=6.0)
+        self.assertTrue(self.cue._text.isVisible())
+        self.assertFalse(getattr(self.cue, "_micro", False))
+
 
 class TestTrayRegressions(unittest.TestCase):
     @classmethod

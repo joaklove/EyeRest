@@ -273,22 +273,31 @@ class VisualCuePopup(QWidget):
         with_text: bool = True,
         duration: float = 3.0,
         countdown_seconds: int = 0,
+        micro: bool = False,
+        text: Optional[str] = None,
     ) -> None:
         """显示一次提示。
 
         Args:
             kind: ``blink`` / ``look_away`` / ``move`` / ``deep`` / ``posture``。
             with_text: 是否显示文字（眨眼周期内与仅动画交替）。
-                look_away / move / deep 始终显示文字。
+                look_away / move / deep / posture 默认始终显示文字。
             duration: 展示时长（秒），超时自动消失并发出 cue_finished。
             countdown_seconds: >0 时显示倒计时进度条（远眺 20 秒）。
+            micro: 微光形态（坐姿 L1）——无文字、小图标、短时、低亮度，
+                不打断当前操作。覆盖 with_text 与 posture 的强制文字规则。
+            text: 显式文案，覆盖 ``cue.<kind>`` 的 i18n 查找（用于坐姿分类文案）。
         """
         kind = kind if kind in _ICONS_BY_SKIN["minimal"] else "blink"
         self._kind = kind
+        self._micro = bool(micro)
 
         size_scale, duration_scale = _INTENSITY_SCALE.get(
             self._intensity, _INTENSITY_SCALE["standard"]
         )
+        if micro:
+            size_scale *= 0.6
+            duration_scale = 1.0
 
         # 图标
         base_size = _ICON_SIZE_BY_SKIN.get(self._skin, 22)
@@ -296,10 +305,15 @@ class VisualCuePopup(QWidget):
         self._icon.setText(icon)
         self._icon.setStyleSheet(f"font-size: {int(base_size * size_scale)}px;")
 
-        # 文案
+        # 文案：micro 强制无字；micro 之外 posture 等类型强制带文字
         text_key = f"cue.{kind}"
-        show_text = with_text or kind in ("look_away", "move", "deep", "posture")
-        self._text.setText(tr(text_key) if show_text else "")
+        show_text = (
+            False
+            if micro
+            else (with_text or kind in ("look_away", "move", "deep", "posture"))
+        )
+        label = text if text is not None else tr(text_key)
+        self._text.setText(label if show_text else "")
         self._text.setVisible(show_text)
         self._text.setStyleSheet(
             f"font-size: {int(13 * max(1.0, size_scale))}px; background: transparent;"
@@ -319,7 +333,13 @@ class VisualCuePopup(QWidget):
         self.show()
         self.raise_()
 
-        self._breath.start()
+        if micro:
+            # 微光：不启动呼吸动画，整体压到低透明度，安静不抢眼。
+            self._breath.stop()
+            self._opacity.setOpacity(0.42)
+        else:
+            self._opacity.setOpacity(1.0)
+            self._breath.start()
         if self._countdown_total > 0:
             self._countdown_timer.start()
             effective = float(self._countdown_total)

@@ -123,6 +123,14 @@ class VisionHealthService:
             return {
                 "presence": self._presence.value,
                 "posture": self._posture.value,
+                # 当前姿态候选已持续的秒数（供三级干预阶梯判级用）。
+                # 用 candidate_since 而非 posture_since：姿势判定以候选状态为准，
+                # 与 _handle_posture 里的 candidate_seconds 同一基准。
+                "posture_duration_seconds": (
+                    round(max(0.0, now - self._posture_candidate_since), 1)
+                    if now is not None and self._posture_candidate_since is not None
+                    else 0.0
+                ),
                 "calibrated": self._calibrated,
                 "calibration_progress": round(self.calibration_progress, 3),
                 "present_seconds": (

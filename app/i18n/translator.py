@@ -302,6 +302,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "cue.move": "起来动一动",
         "cue.deep": "离开屏幕休息一下",
         "cue.posture": "坐直一点，放松肩膀",
+        # ---- 坐姿三级干预文案（L2 分类 / L3 引导）----
+        "cue.posture_forward": "把屏幕抬平，头收回来",
+        "cue.posture_side_tilt": "肩膀放正，别向一边歪",
+        "cue.posture_escalate": "坐久了，起来走走或看看远处",
         "settings.group_camera": "摄像头健康提醒",
         "settings.camera_open_page": "打开摄像头页面",
         "settings.camera_link_hint": "实时预览、设备选择、提醒选项和智能时机都在独立摄像头页面中，修改后立即生效。",
@@ -669,6 +673,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "cue.move": "Get up and move",
         "cue.deep": "Step away from the screen",
         "cue.posture": "Sit tall and relax your shoulders",
+        # ---- Posture 3-tier intervention copy (L2 typed / L3 escalate) ----
+        "cue.posture_forward": "Raise the screen and draw your head back",
+        "cue.posture_side_tilt": "Even your shoulders — don't lean to one side",
+        "cue.posture_escalate": "You've been sitting a while — stand up or look away",
         "settings.group_camera": "Camera health reminders",
         "settings.camera_open_page": "Open camera page",
         "settings.camera_link_hint": "Live preview, device selection, reminder options, and smart timing are on the dedicated camera page. Changes apply immediately.",

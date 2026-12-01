@@ -194,6 +194,16 @@ class TestVisionHealth:
         assert VisionEventType.POSTURE_CUE in _event_types(cue)
         assert service.posture is PostureState.SIDE_TILT
 
+    def test_snapshot_exposes_posture_duration_for_ladder(self) -> None:
+        """三级干预阶梯需要「当前姿态已持续多久」，snapshot 必须提供。"""
+        service = _calibrated_service()
+        _events(service, _observation(400, face_width_ratio=0.24, head_drop=-0.10))
+        first = service.snapshot()["posture_duration_seconds"]
+        _events(service, _observation(5400, face_width_ratio=0.24, head_drop=-0.10))
+        second = service.snapshot()["posture_duration_seconds"]
+        assert first == pytest.approx(0.0)
+        assert second >= 4.9
+
     def test_blink_detection_and_long_closure_rejection(self) -> None:
         service = _calibrated_service()
         _events(service, _observation(400, blink_score=0.9))

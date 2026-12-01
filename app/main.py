@@ -35,6 +35,7 @@ from app.core.cue_arbiter import CueArbiter  # noqa: E402
 from app.core.clock import default_clock  # noqa: E402
 from app.core.event_bus import EventType, get_event_bus  # noqa: E402
 from app.core.move_engine import MoveEngine  # noqa: E402
+from app.core.posture_ladder import L1, L2, L3, PostureLadder  # noqa: E402
 from app.core.screen_session import ScreenSessionEngine  # noqa: E402
 from app.core.state_machine import StateMachine  # noqa: E402
 from app.core.timer_engine import TimerEngine  # noqa: E402
@@ -472,6 +473,10 @@ def main() -> int:
     #: 提示仲裁：优先级抢占 + 每小时预算 + 30 秒内排队补发。
     cue_arbiter = CueArbiter(monotonic, queue_seconds=30.0)
 
+    #: 坐姿三级干预阶梯：微光(3s) → 分类卡片(15s) → 起身引导(45s)。
+    #: 阈值可由智能策略后续热更新；此处先取默认值。
+    posture_ladder = PostureLadder()
+
     def _current_cue_kind() -> str | None:
         """当前正在显示的提示类型；无提示时为 None。"""
         return visual_cue.current_kind() if visual_cue.is_cue_visible() else None
@@ -482,6 +487,7 @@ def main() -> int:
         duration: float,
         with_text: bool = True,
         countdown_seconds: int = 0,
+        text: str | None = None,
     ) -> bool:
         """经仲裁器显示一次提示；返回是否真的显示。"""
         from app.core.cue_arbiter import CueDecision
@@ -501,6 +507,7 @@ def main() -> int:
             with_text=with_text,
             duration=duration,
             countdown_seconds=countdown_seconds,
+            text=text,
         )
         return True
 
@@ -592,10 +599,10 @@ def main() -> int:
             event_type is VisionEventType.POSTURE_CUE
             and latest["camera_posture_enabled"]
         ):
-            # 记录检测事件本身；提示是否弹出由仲裁器决定。
+            # 记录检测事件本身。提醒形态由 posture_ladder 在定时器里按
+            # 「歪了多久」分级发出（L1 微光 / L2 分类卡片 / L3 起身引导），
+            # 这里不再直接弹卡片——否则 6s 就弹，抢在 L1 之前，三级失效。
             _record("posture_cue")
-            if _show_cue("posture", duration=6.0):
-                sound.play("move")
         elif (
             event_type is VisionEventType.SEDENTARY_CUE
             and latest["camera_sedentary_enabled"]
@@ -629,9 +636,51 @@ def main() -> int:
         if _show_cue("blink", duration=3.0):
             _record("blink_cue")
 
+    def _flash_posture_glow() -> None:
+        """L1 微光：不抢占、不排队、不发声；有正式提示或在休息时直接跳过。"""
+        if visual_cue.is_cue_visible() or break_engine.is_break_in_progress():
+            return
+        if editing_position["active"] or system_suspended["active"]:
+            return
+        visual_cue.show_cue(kind="posture", micro=True, duration=1.2)
+        logger.debug("坐姿 L1 微光已闪现")
+
+    def _advance_posture_ladder() -> None:
+        """按当前姿态持续时长推进三级干预。"""
+        latest = break_service.get_all_settings()
+        if not (vision.is_monitoring and latest.get("camera_posture_enabled")):
+            posture_ladder.reset()
+            return
+        snap = vision.health_snapshot
+        posture = str(snap.get("posture", ""))
+        duration = float(snap.get("posture_duration_seconds", 0.0) or 0.0)
+        kind = posture if posture in ("forward", "side_tilt") else ""
+        level = posture_ladder.update(posture, duration, kind)
+        if level is None:
+            return
+
+        if level == L1:
+            _flash_posture_glow()
+        elif level == L2:
+            # L2 分类文案：前倾 / 侧歪分开说，用被视觉层丢掉的 kind。
+            key = "cue.posture_side_tilt" if kind == "side_tilt" else "cue.posture_forward"
+            from app.i18n.translator import tr
+
+            if _show_cue("posture", duration=6.0, text=tr(key)):
+                sound.play("move")
+                logger.debug("坐姿 L2 分类卡片: kind=%s", kind)
+        elif level == L3:
+            # L3 起身引导：走 move 形态联动活动引擎，不再催坐姿。
+            from app.i18n.translator import tr
+
+            if _show_cue("move", duration=8.0, text=tr("cue.posture_escalate")):
+                sound.play("move")
+                logger.debug("坐姿 L3 起身引导已发出")
+
     def _on_vision_timer() -> None:
         _check_camera_blink()
         _sync_timed_fallbacks()
+        _advance_posture_ladder()
         try:
             habit_service.tick(vision.health_snapshot if vision.is_monitoring else None)
         except Exception:  # noqa: BLE001
@@ -656,6 +705,7 @@ def main() -> int:
             move_engine.pause()
             vision.set_suspended(True)
             visual_cue.hide_cue()
+            posture_ladder.reset()
             warning_popup.hide_warning()
         elif not editing_position["active"] and not system_suspended["active"]:
             screen_session.resume()
