@@ -31,6 +31,7 @@ from app.config import defaults  # noqa: E402
 from app.core.activity_monitor import ActivityMonitor  # noqa: E402
 from app.core.blink_engine import BlinkEngine  # noqa: E402
 from app.core.break_engine import BreakEngine  # noqa: E402
+from app.core.cue_arbiter import CueArbiter  # noqa: E402
 from app.core.clock import default_clock  # noqa: E402
 from app.core.event_bus import EventType, get_event_bus  # noqa: E402
 from app.core.move_engine import MoveEngine  # noqa: E402
@@ -468,6 +469,54 @@ def main() -> int:
     system_suspended = {"active": False}
     last_blink_at = monotonic()
 
+    #: 提示仲裁：优先级抢占 + 每小时预算 + 30 秒内排队补发。
+    cue_arbiter = CueArbiter(monotonic, queue_seconds=30.0)
+
+    def _current_cue_kind() -> str | None:
+        """当前正在显示的提示类型；无提示时为 None。"""
+        return visual_cue.current_kind() if visual_cue.is_cue_visible() else None
+
+    def _show_cue(
+        kind: str,
+        *,
+        duration: float,
+        with_text: bool = True,
+        countdown_seconds: int = 0,
+    ) -> bool:
+        """经仲裁器显示一次提示；返回是否真的显示。"""
+        from app.core.cue_arbiter import CueDecision
+
+        decision = cue_arbiter.request(
+            kind,
+            _current_cue_kind(),
+            break_engine.is_break_in_progress(),
+        )
+        if decision.action in ("drop", "queue"):
+            logger.debug("提示被仲裁器%s: kind=%s", decision.action, kind)
+            return False
+        if decision.hide_current:
+            visual_cue.hide_cue()
+        visual_cue.show_cue(
+            kind=kind,
+            with_text=with_text,
+            duration=duration,
+            countdown_seconds=countdown_seconds,
+        )
+        return True
+
+    def _flush_pending_cue() -> None:
+        """提示结束后补发一个排队提示（休息中不补）。"""
+        kind = cue_arbiter.take_pending(
+            _current_cue_kind(),
+            break_engine.is_break_in_progress(),
+        )
+        if kind is None:
+            return
+        visual_cue.show_cue(kind=kind, duration=6.0 if kind == "posture" else 8.0)
+        if kind in ("posture", "move"):
+            sound.play("move")
+        logger.debug("排队提示已补发: kind=%s", kind)
+
     def _update_vision_suspension() -> None:
         if vision is None:
             return
@@ -477,12 +526,27 @@ def main() -> int:
             or state_machine.get_state().name in ("PAUSED", "LOCKED", "SLEEP")
         )
 
+    # 计时源切换的边沿状态：只在摄像头从「可用」跌到「失效」时接管进度。
+    fallback_edge = {"visual_move": False}
+
     def _sync_timed_fallbacks() -> None:
         """视觉可用时停用对应的固定节奏，失败时无缝恢复。"""
         latest = break_service.get_all_settings()
         monitoring = vision.is_monitoring
         visual_blink = monitoring and latest["camera_blink_enabled"] and vision.blink_tracking_available
         visual_move = monitoring and latest["camera_sedentary_enabled"] and vision.recognition_available
+
+        # 摄像头挂掉 → MoveEngine 接管：把健康模块最后确认的坐姿时长交给它，
+        # 否则会从旧基数继续算、把离线时间也算进去，或从零重来。
+        if fallback_edge["visual_move"] and not visual_move:
+            try:
+                seated = float(vision.health_snapshot.get("seated_seconds", 0.0))
+            except Exception:  # noqa: BLE001
+                seated = 0.0
+            move_engine.adopt_accum(seated)
+            logger.info("摄像头久坐检测失效，MoveEngine 接管已坐时长 %.0fs", seated)
+        fallback_edge["visual_move"] = visual_move
+
         blink_engine.update_settings(
             enabled=latest["blink_enabled"] and not visual_blink,
         )
@@ -509,8 +573,7 @@ def main() -> int:
         event_bus.publish(EventType.VISION_EVENT, event)
         event_type = event.type
         latest = break_service.get_all_settings()
-        if visual_cue.is_cue_visible() or break_engine.is_break_in_progress():
-            return
+        # 记录类事件不受提示占用影响；只有真正要弹提示时才走仲裁器。
         if event_type is VisionEventType.BLINK_DETECTED:
             nonlocal last_blink_at
             last_blink_at = monotonic()
@@ -529,22 +592,23 @@ def main() -> int:
             event_type is VisionEventType.POSTURE_CUE
             and latest["camera_posture_enabled"]
         ):
+            # 记录检测事件本身；提示是否弹出由仲裁器决定。
             _record("posture_cue")
-            visual_cue.show_cue(kind="posture", duration=6.0)
-            sound.play("move")
+            if _show_cue("posture", duration=6.0):
+                sound.play("move")
         elif (
             event_type is VisionEventType.SEDENTARY_CUE
             and latest["camera_sedentary_enabled"]
         ):
             _record("move")
-            visual_cue.show_cue(kind="move", duration=8.0)
-            sound.play("move")
+            if _show_cue("move", duration=8.0):
+                sound.play("move")
 
     def _check_camera_blink() -> None:
         nonlocal last_blink_at
-        if not vision.is_monitoring or visual_cue.is_cue_visible():
+        if not vision.is_monitoring:
             return
-        if break_engine.is_break_in_progress() or editing_position["active"]:
+        if editing_position["active"]:
             last_blink_at = monotonic()
             return
         latest = break_service.get_all_settings()
@@ -561,8 +625,9 @@ def main() -> int:
                 last_blink_at = monotonic()
             return
         last_blink_at = monotonic()
-        _record("blink_cue")
-        visual_cue.show_cue(kind="blink", duration=3.0)
+        # 交给仲裁器：有坐姿/休息提示时不硬丢，排队等空档补发。
+        if _show_cue("blink", duration=3.0):
+            _record("blink_cue")
 
     def _on_vision_timer() -> None:
         _check_camera_blink()
@@ -661,15 +726,14 @@ def main() -> int:
     def _on_blink_cue(data: object) -> None:
         if not isinstance(data, dict):
             return
-        # 其他提示（远眺/活动/深度）正在展示时，眨眼 Cue 让路
-        if visual_cue.is_cue_visible():
-            return
-        _record("blink_cue")
-        visual_cue.show_cue(
-            kind="blink",
+        # 其他提示正在展示时交给仲裁器排队，不硬丢；间隔内可补发。
+        shown = _show_cue(
+            "blink",
             with_text=bool(data.get("with_text", True)),
             duration=float(data.get("duration", defaults.BLINK_CUE_DURATION)),
         )
+        if shown:
+            _record("blink_cue")
         # 注意：单次 Blink Cue 不出声，声音只在 Blink Cycle 结束时响一次
         # （避免一分钟叮 5 次）——见 _on_blink_cycle_finished
 
@@ -684,27 +748,26 @@ def main() -> int:
     def _on_move_cue(data: object) -> None:
         if not isinstance(data, dict):
             return
-        # 不覆盖正在进行的远眺，否则远眺 Cue 被替换后不会发出完成信号，
-        # BreakEngine 会永久停留在 _break_in_progress。
-        if visual_cue.is_cue_visible():
-            return
-        _record("move")
-        visual_cue.show_cue(kind="move", duration=8.0)
-        sound.play("move")
+        # 仲裁器对 look_away/deep 一律排队，不会覆盖它们的状态机完成信号。
+        if _show_cue("move", duration=8.0):
+            _record("move")
+            sound.play("move")
 
     event_bus.subscribe(EventType.MOVE_CUE, _on_move_cue)
 
     def _on_cue_acted(kind: str) -> None:
-        """用户点击提示（已知晓/已完成）。"""
+        """用户点击提示（已知晓/已完成）；结束后给排队项让出空档。"""
         if kind == "move":
             move_engine.complete_activity()
         elif kind == "look_away":
             break_engine.on_break_complete()
+        _flush_pending_cue()
 
     def _on_cue_finished(kind: str) -> None:
         """提示自动结束。远眺 20 秒走完 = 完成一次远眺。"""
         if kind == "look_away":
             break_engine.on_break_complete()
+        _flush_pending_cue()
 
     visual_cue.cue_acted.connect(_on_cue_acted)
     visual_cue.cue_finished.connect(_on_cue_finished)
@@ -751,6 +814,7 @@ def main() -> int:
             if not break_engine.on_postpone():
                 break_engine.on_break_skip()
         visual_cue.hide_cue()
+        cue_arbiter.clear_pending()
         screen_session.pause()
         move_engine.pause()
         _update_vision_suspension()

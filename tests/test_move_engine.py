@@ -189,3 +189,56 @@ class TestMoveEngine:
         move = MoveEngine(clock=FakeClock())
         move.tick()
         assert move.get_remaining_seconds() > 0
+
+    def test_adopt_accum_takes_over_seated_progress(self):
+        """摄像头失效后接管坐姿时长，剩余时间相应缩短。"""
+        clock = FakeClock()
+        session, move = _make(clock, interval=2700)
+
+        _run(session, move, clock, 60)
+        assert move.get_remaining_seconds() == pytest.approx(2640.0)
+
+        # 摄像头在后台检测到你已坐 40 分钟，此时它挂了
+        move.adopt_accum(2400.0)
+        assert move.get_remaining_seconds() == pytest.approx(300.0)
+
+    def test_adopt_accum_does_not_double_count_exposure(self):
+        """接管时同步基准线，下一 tick 不能把离线前的暴露时间再加一遍。"""
+        clock = FakeClock()
+        bus = EventBus()
+        cues = []
+        bus.subscribe(EventType.MOVE_CUE, lambda d: cues.append(d))
+        session, move = _make(clock, bus=bus, interval=100)
+
+        _run(session, move, clock, 40)  # 已暴露 40s，_last_exposure=40
+        move.update_settings(enabled=False)
+        _run(session, move, clock, 30)  # 停表期间暴露继续走到 70s
+        move.adopt_accum(60.0)  # 摄像头接管 60s 坐姿
+        move.update_settings(enabled=True)
+
+        # 第一次 tick 只加 1 秒，而不是把停表期间的 30 秒补进来
+        clock.advance(1)
+        session.tick()
+        move.tick()
+        assert move.get_remaining_seconds() == pytest.approx(39.0)
+        assert cues == []
+
+    def test_adopt_accum_never_goes_backwards(self):
+        """视觉状态抖动时进度不能倒退。"""
+        clock = FakeClock()
+        session, move = _make(clock, interval=2700)
+        move.adopt_accum(1200.0)
+        move.adopt_accum(300.0)  # 抖动带来的陈旧小值
+        assert move.get_remaining_seconds() == pytest.approx(1500.0)
+
+    def test_adopt_accum_cues_after_takeover(self):
+        """接管后到点仍能正常发 Cue。"""
+        clock = FakeClock()
+        bus = EventBus()
+        cues = []
+        bus.subscribe(EventType.MOVE_CUE, lambda d: cues.append(d))
+        session, move = _make(clock, bus=bus, interval=100)
+        move.adopt_accum(99.0)
+
+        _run(session, move, clock, 1)
+        assert len(cues) == 1

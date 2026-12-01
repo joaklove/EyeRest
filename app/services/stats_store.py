@@ -15,7 +15,12 @@ V1 不做复杂统计，也不再依赖数据库；这里用一个极小的 JSON
           "blink_cue": 72,
           "look_away": 14,
           "move": 5,
-          "deep_break": 2
+          "deep_break": 2,
+          "skipped_break": 1,
+          "blink": 640,
+          "posture_cue": 8,
+          "posture_corrected": 5,
+          "standing": 3
         }
       }
     }
@@ -38,13 +43,24 @@ from app.utils.logger import get_logger
 
 _log = get_logger(__name__)
 
-#: 统计键：四层节奏触发次数 + 深度休息跳过次数
+#: 统计键：四层节奏触发次数 + 深度休息跳过次数 + 摄像头视觉事件次数。
+#:
+#: 语义分两组，勿混用：
+#: * ``blink_cue`` / ``look_away`` / ``move`` / ``deep_break`` / ``skipped_break``
+#:   是**提醒触发次数**（提示弹了几次），不是用户真实行为次数；
+#: * ``blink`` / ``posture_cue`` / ``posture_corrected`` / ``standing``
+#:   是摄像头**检测到的行为/状态事件**。其中 ``blink`` 是真实眨眼次数，
+#:   与 ``blink_cue``（提醒次数）完全不同，统计页不可混为一谈。
 KIND_KEYS: tuple[str, ...] = (
     "blink_cue",
     "look_away",
     "move",
     "deep_break",
     "skipped_break",
+    "blink",
+    "posture_cue",
+    "posture_corrected",
+    "standing",
 )
 
 #: 保留的历史天数（超出自动丢弃，文件体积恒定）
@@ -175,7 +191,20 @@ class StatsStore:
             if self._path.exists():
                 loaded = json.loads(self._path.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict) and isinstance(loaded.get("days"), dict):
-                    self._days = loaded["days"]
+                    # 旧版本 stats.json 没有视觉事件键；读入时补齐，避免统计页缺键。
+                    self._days = {
+                        day: {
+                            "screen_seconds": float(entry.get("screen_seconds", 0.0))
+                            if isinstance(entry, dict)
+                            else 0.0,
+                            **{
+                                key: int(entry.get(key, 0)) if isinstance(entry, dict) else 0
+                                for key in KIND_KEYS
+                            },
+                        }
+                        for day, entry in loaded["days"].items()
+                        if isinstance(day, str)
+                    }
                 else:
                     _log.warning("统计文件格式异常，已重置: %s", self._path)
                     self._days = {}

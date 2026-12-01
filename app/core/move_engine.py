@@ -195,6 +195,29 @@ class MoveEngine:
         with self._lock:
             return self._cue_active
 
+    def adopt_accum(self, seconds: float) -> None:
+        """接管外部计时源的累计进度（摄像头回退到计时提醒时用）。
+
+        摄像头的「连续坐姿时长」和本引擎的「屏幕暴露时长」是两套独立基准。
+        视觉失败后若不接管，本引擎会以旧基数继续累加，把摄像头离线的时间
+        一并算进去（或反过来从零重来），两头都不对。
+
+        接管时同步 ``_last_exposure``，避免下一 tick 把接管前的暴露时间
+        重复加一次。只向前继承，防止视觉状态抖动导致进度倒退。
+        """
+        with self._lock:
+            seconds = max(0.0, float(seconds))
+            if seconds > self._accum:
+                self._accum = seconds
+            if self._session is not None:
+                try:
+                    self._last_exposure = float(self._session.exposure_seconds)
+                except Exception:  # noqa: BLE001
+                    self._last_exposure = 0.0
+            logger.debug(
+                "接管坐姿时长: seated=%.0fs accum=%.0fs", seconds, self._accum
+            )
+
     def reset(self) -> None:
         """重置计时（活动完成 / 深度休息完成 / 手动重置后调用）。"""
         with self._lock:
