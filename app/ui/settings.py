@@ -80,6 +80,7 @@ _CHECKBOX_FIELDS: list[tuple[str, str]] = [
     ("move_enabled", "settings.move_enabled"),
     ("deep_break_enabled", "settings.deep_break_enabled"),
     ("enable_sound", "settings.enable_sound"),
+    ("enable_voice", "settings.enable_voice"),
     ("enable_notification", "settings.enable_notification"),
     ("auto_start", "settings.auto_start"),
     ("minimize_to_tray", "settings.minimize_to_tray"),
@@ -138,7 +139,7 @@ _SECTION_DEFS: list[tuple[str, list[str], int]] = [
     ], 1),
     ("settings.group_camera", ["__camera_link__"], 1),
     ("settings.group_sound", [
-        "enable_sound", "__sound_rows__",
+        "enable_sound", "__sound_rows__", "enable_voice", "__voice_hint__",
     ], 1),
     ("settings.group_system", [
         "auto_start", "minimize_to_tray", "defer_on_fullscreen",
@@ -211,6 +212,7 @@ class SettingsPage(QWidget):
         self._sound_widgets: list[QWidget] = []
         self._preview_button: QPushButton | None = None
         self._intensity_hint: QLabel | None = None
+        self._voice_hint: QLabel | None = None
         self._camera_link_hint: QLabel | None = None
         self._camera_link_button: QPushButton | None = None
         self._modified = False
@@ -385,6 +387,9 @@ class SettingsPage(QWidget):
             if key == "__intensity_hint__":
                 self._add_intensity_hint(form, group)
                 continue
+            if key == "__voice_hint__":
+                self._add_voice_hint(form, group)
+                continue
             spin_def = next((d for d in _SPINBOX_FIELDS if d[0] == key), None)
             if spin_def is not None:
                 self._add_spinbox_row(form, spin_def, group)
@@ -511,6 +516,14 @@ class SettingsPage(QWidget):
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {tokens.TEXT_MUTED}; font-size: 11px;")
         self._intensity_hint = hint
+        form.addRow(hint)
+
+    def _add_voice_hint(self, form: QFormLayout, parent: QWidget) -> None:
+        """语音提醒触发规则说明（小字）。"""
+        hint = QLabel(tr("settings.voice_hint"), parent)
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {tokens.TEXT_MUTED}; font-size: 11px;")
+        self._voice_hint = hint
         form.addRow(hint)
 
     def _add_sound_rows(self, form: QFormLayout, parent: QWidget) -> None:
@@ -819,6 +832,8 @@ class SettingsPage(QWidget):
             self._preview_button.setText(f"▶ {tr('settings.preview')}")
         if self._intensity_hint is not None:
             self._intensity_hint.setText(tr("settings.intensity_hint"))
+        if self._voice_hint is not None:
+            self._voice_hint.setText(tr("settings.voice_hint"))
         if self._camera_link_hint is not None:
             self._camera_link_hint.setText(tr("settings.camera_link_hint"))
         if self._camera_link_button is not None:

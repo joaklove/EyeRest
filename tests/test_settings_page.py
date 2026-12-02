@@ -96,11 +96,12 @@ class TestSettingsPage(unittest.TestCase):
         }
         self.assertEqual(set(self.page._spinboxes.keys()), expected_spin_keys)
 
-        self.assertEqual(len(self.page._checkboxes), 9)
+        self.assertEqual(len(self.page._checkboxes), 10)
         expected_check_keys = {
             "blink_enabled", "look_away_enabled", "move_enabled",
-            "deep_break_enabled", "enable_sound", "enable_notification",
-            "auto_start", "minimize_to_tray", "defer_on_fullscreen",
+            "deep_break_enabled", "enable_sound", "enable_voice",
+            "enable_notification", "auto_start", "minimize_to_tray",
+            "defer_on_fullscreen",
         }
         self.assertEqual(set(self.page._checkboxes.keys()), expected_check_keys)
 

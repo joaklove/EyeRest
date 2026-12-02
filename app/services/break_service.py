@@ -78,6 +78,7 @@ class BreakService:
         "enable_sound": default_constants.ENABLE_SOUND,                    # 提示音总开关
         "sound_scheme": default_constants.SOUND_SCHEME,                    # 音效方案
         "sound_volume": default_constants.SOUND_VOLUME,                    # 音量 0~1
+        "enable_voice": default_constants.ENABLE_VOICE,                    # 坐姿语音提醒（默认关闭）
         "enable_notification": True,                                       # 启用系统通知
         "auto_start": False,                                               # 开机自启
         "minimize_to_tray": True,                                          # 最小化到托盘

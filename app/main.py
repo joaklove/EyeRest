@@ -52,6 +52,7 @@ from app.services.sound_service import SoundService  # noqa: E402
 from app.services.statistics_service import StatisticsService  # noqa: E402
 from app.services.stats_store import get_stats_store  # noqa: E402
 from app.services.usage_service import UsageService  # noqa: E402
+from app.services.voice_service import VoiceService  # noqa: E402
 from app.config.settings_store import get_settings_store  # noqa: E402
 from app.i18n import tr  # noqa: E402
 from app.ui.break_window import BreakWindow, BreakWarningPopup  # noqa: E402
@@ -129,6 +130,15 @@ def main() -> int:
         settings["enable_sound"],
         settings["sound_scheme"],
     )
+
+    # ------------------------------------------------------------------
+    # 坐姿语音播报（预生成 WAV；默认关闭；仅 L2/L3 与久坐成功后播报）
+    # ------------------------------------------------------------------
+    voice = VoiceService(
+        enabled=settings.get("enable_voice", defaults.ENABLE_VOICE),
+        language_provider=lambda: str(settings.get("language", "zh")),
+    )
+    logger.info("VoiceService 已初始化（enabled=%s）", voice.enabled)
 
     # 四层节奏触发次数统计（数据诚实：记录"提示"次数，不是真实眨眼次数）
     def _record(kind: str) -> None:
@@ -335,6 +345,7 @@ def main() -> int:
             volume=latest["sound_volume"],
             intensity=latest["cue_intensity"],
         )
+        voice.update_settings(enabled=latest.get("enable_voice", defaults.ENABLE_VOICE))
         vision.apply_settings(
             latest,
             suspended=editing_position["active"]
@@ -618,6 +629,7 @@ def main() -> int:
             _record("move")
             if _show_cue("move", duration=8.0):
                 sound.play("move")
+                voice.speak("sedentary", muted=_voice_muted())
 
     def _check_camera_blink() -> None:
         nonlocal last_blink_at
@@ -643,6 +655,15 @@ def main() -> int:
         # 交给仲裁器：有坐姿/休息提示时不硬丢，排队等空档补发。
         if _show_cue("blink", duration=3.0):
             _record("blink_cue")
+
+    def _voice_muted() -> bool:
+        """语音静音条件：暂停 / 锁屏 / 睡眠 / 休息中 / 游戏会议模式。"""
+        return bool(
+            system_suspended["active"]
+            or editing_position["active"]
+            or break_engine.is_break_in_progress()
+            or state_machine.get_state().name in ("PAUSED", "LOCKED", "SLEEP")
+        )
 
     def _flash_posture_glow() -> None:
         """L1 微光：不抢占、不排队、不发声；有正式提示或在休息时直接跳过。"""
@@ -701,6 +722,8 @@ def main() -> int:
 
             if _show_cue("posture", duration=6.0, text=tr(key)):
                 sound.play("move")
+                voice_key = "posture_side_tilt" if kind == "side_tilt" else "posture_forward"
+                voice.speak(voice_key, muted=_voice_muted())
                 logger.debug("坐姿 L2 分类卡片: kind=%s", kind)
         elif level == L3:
             # L3 起身引导：走 move 形态联动活动引擎，不再催坐姿。
@@ -708,6 +731,7 @@ def main() -> int:
 
             if _show_cue("move", duration=8.0, text=tr("cue.posture_escalate")):
                 sound.play("move")
+                voice.speak("posture_escalate", muted=_voice_muted())
                 logger.debug("坐姿 L3 起身引导已发出")
 
     def _on_vision_timer() -> None:
