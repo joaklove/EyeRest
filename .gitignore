@@ -31,6 +31,10 @@ Thumbs.db
 docs/DEV_LESSONS.html
 docs/design/acceptance/DEV_LESSONS.png
 
+# --- 本地设计原型 / 无关弹窗截图（不入库） ---
+docs/design/prototypes/
+docs/design/acceptance/voice-settings_popup.png
+
 # --- 私密信息 / 凭据（绝不入库） ---
 # 提交前用 `python tools/check_secrets.py` 再扫一遍暂存区。
 .env
