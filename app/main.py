@@ -62,6 +62,7 @@ from app.ui.position_editor import PositionEditor  # noqa: E402
 from app.ui.tray import TrayIcon  # noqa: E402
 from app.ui.visual_cue import VisualCuePopup  # noqa: E402
 from app.utils.logger import get_logger, shutdown_logging  # noqa: E402
+from app.utils.single_instance import SingleInstanceGuard  # noqa: E402
 from app.windows import fullscreen_detector  # noqa: E402
 from app.windows.power_monitor import PowerMonitor  # noqa: E402
 from app.windows.session_monitor import SessionMonitor  # noqa: E402
@@ -94,6 +95,12 @@ def main() -> int:
     # 关键：关闭所有窗口时不退出应用（主窗口关闭只是隐藏到托盘）
     # 只有托盘"退出"菜单才真正退出
     app.setQuitOnLastWindowClosed(False)
+
+    # 单实例保护：第二个启动的进程只唤醒已有窗口，不抢同一个摄像头。
+    guard = SingleInstanceGuard()
+    if not guard.acquire():
+        logger.info("已有 EyeRest 实例在运行，本次启动退出（避免重复占用摄像头）")
+        return 0
 
     # 初始化事件总线（全局单例）
     event_bus = get_event_bus()
@@ -476,6 +483,17 @@ def main() -> int:
     tray.setup_tray()
     tray.show_tray()
     logger.info("系统托盘已启动")
+
+    def _activate_existing_instance() -> None:
+        """重复启动时把已有实例的主窗口（及悬浮窗）唤到前台。"""
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        fw = float_state.get("window")
+        if fw is not None and fw.isVisible():
+            fw.raise_()
+
+    guard.set_activate_callback(_activate_existing_instance)
 
     # ------------------------------------------------------------------
     # 休息窗口集成（深度休息用 BreakWindow；其余走统一视觉组件）
@@ -1138,6 +1156,7 @@ def main() -> int:
             logger.exception("清理摄像头悬浮窗失败")
 
     logger.info("%s 退出 (code=%d)", defaults.APP_NAME, exit_code)
+    guard.release()
     shutdown_logging()
     return exit_code
 
