@@ -248,6 +248,7 @@ class MainWindow(QMainWindow):
         self._force_close: bool = False
         self._refresh_timer: Optional[QTimer] = None
         self._vision_controller: Any | None = None
+        self._camera_float: Any | None = None
 
         self._dashboard: Optional[Dashboard] = None
         self._stats_page: Optional[StatisticsPage] = None
@@ -589,6 +590,12 @@ class MainWindow(QMainWindow):
         """把摄像头状态转发到独立页面。"""
         if self._camera_page is not None:
             self._camera_page.set_vision_status(status, error)
+        if self._camera_float is not None:
+            self._camera_float.set_vision_status(status, error)
+
+    def connect_camera_float(self, float_window: Any) -> None:
+        """接入桌面悬浮窗（复用同一帧源，不另开摄像头）。"""
+        self._camera_float = float_window
 
     def connect_vision_controller(self, controller: Any) -> None:
         """接线现有视觉线程的同源帧；不会创建第二个摄像头。"""
@@ -623,6 +630,9 @@ class MainWindow(QMainWindow):
             and self._camera_page.camera_preview_active
         ):
             self._camera_page.update_camera_frame(frame)
+        # 悬浮窗独立拿帧：主窗口最小化后 camera page 不可见，但它仍要显示。
+        if self._camera_float is not None and self._camera_float.preview_active:
+            self._camera_float.update_camera_frame(frame)
 
     def connect_dashboard_actions(self) -> None:
         if self._dashboard is None:

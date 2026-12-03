@@ -94,6 +94,10 @@ CAMERA_BLINK_INTERVAL = 15       # 秒，连续未眨眼后的温和提醒间隔
 CAMERA_SMART_ENABLED = True      # 仅根据本地每日聚合习惯调整提醒时机
 CAMERA_SENSITIVITY = "standard"  # gentle / standard / sensitive
 CAMERA_SEDENTARY_INTERVAL = 2700 # 秒，45 分钟，不是医学硬阈值             # 秒，建议活动时长 3 分钟
+# 桌面摄像头悬浮窗：主窗口最小化后仍可在桌面看到画面
+CAMERA_FLOAT_ENABLED = False          # 默认关闭，由用户主动开启
+CAMERA_FLOAT_ON_TOP = True            # 平时置顶；全屏看视频时自动让位
+CAMERA_FLOAT_GEOMETRY = ""            # "x,y,w,h"，空串用默认几何
 
 # ---------------------------------------------------------------------------
 # 深度休息（Deep Break）—— V1.0 第四层节奏

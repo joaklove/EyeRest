@@ -51,6 +51,7 @@ from app.services.notification_service import NotificationService  # noqa: E402
 from app.services.sound_service import SoundService  # noqa: E402
 from app.services.statistics_service import StatisticsService  # noqa: E402
 from app.services.stats_store import get_stats_store  # noqa: E402
+from app.ui.camera_float import CameraFloatWindow
 from app.services.usage_service import UsageService  # noqa: E402
 from app.services.voice_service import VoiceService  # noqa: E402
 from app.config.settings_store import get_settings_store  # noqa: E402
@@ -303,6 +304,9 @@ def main() -> int:
     tick_timer.start()
 
     # 设置热更新：保存后即时生效（无需重启）
+    #: 桌面摄像头悬浮窗容器（闭包共享，先声明后使用）
+    float_state: dict[str, CameraFloatWindow | None] = {"window": None}
+
     # 每次 SETTINGS_CHANGED 都读取权威最新设置并同步到引擎与活动监控器
     def _on_settings_changed(_data: object) -> None:
         latest = break_service.get_all_settings()
@@ -346,6 +350,7 @@ def main() -> int:
             intensity=latest["cue_intensity"],
         )
         voice.update_settings(enabled=latest.get("enable_voice", defaults.ENABLE_VOICE))
+        _sync_camera_float(latest)
         vision.apply_settings(
             latest,
             suspended=editing_position["active"]
@@ -354,6 +359,20 @@ def main() -> int:
         )
         _sync_timed_fallbacks()
         logger.info("设置已热更新到运行中的引擎")
+
+    def _sync_camera_float(latest: dict) -> None:
+        """按最新设置显示/隐藏悬浮窗并保存几何（写入 G 盘 config）。"""
+        win = float_state.get("window")
+        if win is None:
+            return
+        enabled = bool(latest.get("camera_float_enabled", defaults.CAMERA_FLOAT_ENABLED))
+        win.set_on_top(bool(latest.get("camera_float_on_top", defaults.CAMERA_FLOAT_ON_TOP)))
+        if enabled:
+            if not win.isVisible():
+                win.show()
+        elif win.isVisible():
+            break_service.set_setting("camera_float_geometry", win.geometry_string)
+            win.hide()
 
     event_bus.subscribe(EventType.SETTINGS_CHANGED, _on_settings_changed)
     logger.info("设置热更新订阅已建立")
@@ -484,6 +503,16 @@ def main() -> int:
         advisor=HabitReminderAdvisor(habit_service.history),
     )
     window.connect_vision_controller(vision)
+    float_win = CameraFloatWindow(
+        fullscreen_provider=fullscreen_detector.is_fullscreen_content,
+        on_top=bool(settings.get("camera_float_on_top", defaults.CAMERA_FLOAT_ON_TOP)),
+        geometry_string=str(settings.get("camera_float_geometry", "")),
+    )
+    float_state["window"] = float_win
+    window.connect_camera_float(float_win)
+    if bool(settings.get("camera_float_enabled", defaults.CAMERA_FLOAT_ENABLED)):
+        float_win.show()
+    logger.info("桌面摄像头悬浮窗已就绪（enabled=%s）", settings.get("camera_float_enabled", False))
     system_suspended = {"active": False}
     last_blink_at = monotonic()
 
@@ -1085,10 +1114,28 @@ def main() -> int:
 
     tray.camera_toggle_requested.connect(_on_camera_toggle_requested)
     tray.camera_page_requested.connect(window.show_camera_page)
+    tray.camera_float_requested.connect(
+        lambda enabled: break_service.set_setting("camera_float_enabled", bool(enabled))
+    )
+    tray.set_camera_float_enabled(bool(break_service.get_setting("camera_float_enabled", False)))
+    def _on_float_close_requested() -> None:
+        win = float_state.get("window")
+        if win is not None:
+            break_service.set_setting("camera_float_geometry", win.geometry_string)
+        break_service.set_setting("camera_float_enabled", False)
+    float_win.close_requested.connect(_on_float_close_requested)
     tray.set_camera_enabled(bool(break_service.get_setting("camera_enabled", False)))
 
     # 进入 Qt 事件循环
     exit_code = app.exec()
+
+    fw = float_state.get("window")
+    if fw is not None:
+        try:
+            break_service.set_setting("camera_float_geometry", fw.geometry_string)
+            fw.cleanup()
+        except Exception:  # noqa: BLE001 - 退出清理不能阻碍主流程
+            logger.exception("清理摄像头悬浮窗失败")
 
     logger.info("%s 退出 (code=%d)", defaults.APP_NAME, exit_code)
     shutdown_logging()

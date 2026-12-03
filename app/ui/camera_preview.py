@@ -207,6 +207,11 @@ class CameraPreviewPanel(QWidget):
         )
         layout.addWidget(self._vision_hint_label)
 
+    def set_privacy_hint_visible(self, visible: bool) -> None:
+        """控制面板自带隐私说明标签（悬浮窗有自己的顶部提示，需隐藏）。"""
+        if self._vision_hint_label is not None:
+            self._vision_hint_label.setVisible(bool(visible))
+
     @property
     def camera_preview_active(self) -> bool:
         return self._preview_active

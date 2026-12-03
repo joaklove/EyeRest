@@ -108,6 +108,8 @@ class TrayIcon(QObject):
     break_now_requested = Signal()
     camera_toggle_requested = Signal(bool)
     camera_page_requested = Signal()
+    #: 桌面悬浮窗开关请求（True=显示）
+    camera_float_requested = Signal(bool)
 
     def __init__(self, main_window, event_bus: EventBus | None = None) -> None:
         super().__init__()
@@ -136,6 +138,8 @@ class TrayIcon(QObject):
         self._settings_action: QAction | None = None
         self._camera_action: QAction | None = None
         self._camera_page_action: QAction | None = None
+        self._camera_float_action: QAction | None = None
+        self._camera_float_enabled = False
         self._camera_enabled = False
         self._quit_action: QAction | None = None
 
@@ -301,6 +305,11 @@ class TrayIcon(QObject):
         self._camera_page_action = QAction(tr("tray.camera_page"), self._menu)
         self._camera_page_action.triggered.connect(self._on_camera_page)
         self._menu.addAction(self._camera_page_action)
+        self._camera_float_action = QAction(tr("tray.camera_float"), self._menu)
+        self._camera_float_action.setCheckable(True)
+        self._camera_float_action.setChecked(self._camera_float_enabled)
+        self._camera_float_action.triggered.connect(self._on_camera_float_toggle)
+        self._menu.addAction(self._camera_float_action)
         self._menu.addSeparator()
 
         # 立即休息
@@ -426,6 +435,18 @@ class TrayIcon(QObject):
                 tr("tray.camera_on" if self._camera_enabled else "tray.camera_off")
             )
 
+    def set_camera_float_enabled(self, enabled: bool) -> None:
+        """同步悬浮窗开关状态与菜单勾选（由真实设置事件驱动）。"""
+        self._camera_float_enabled = bool(enabled)
+        if self._camera_float_action is not None:
+            self._camera_float_action.setChecked(self._camera_float_enabled)
+
+    def _on_camera_float_toggle(self, checked: bool) -> None:
+        logger.info("托盘菜单: 摄像头悬浮窗=%s", checked)
+        self.camera_float_requested.emit(bool(checked))
+        if self._camera_float_action is not None:
+            self._camera_float_action.setChecked(self._camera_float_enabled)
+
     def _on_camera_toggle(self, checked: bool) -> None:
         logger.info("托盘菜单: 摄像头开关=%s", checked)
         self.camera_toggle_requested.emit(bool(checked))
@@ -526,6 +547,8 @@ class TrayIcon(QObject):
             )
         if self._camera_page_action is not None:
             self._camera_page_action.setText(tr("tray.camera_page"))
+        if self._camera_float_action is not None:
+            self._camera_float_action.setText(tr("tray.camera_float"))
         if self._quit_action is not None:
             self._quit_action.setText(tr("tray.quit"))
         # 状态 / 有效使用 / 下一次休息项与 tooltip 一并刷新
@@ -573,9 +596,17 @@ class TrayIcon(QObject):
         if data.get("key") == "camera_enabled":
             self.set_camera_enabled(bool(data.get("value", False)))
             return
+        if data.get("key") == "camera_float_enabled":
+            self.set_camera_float_enabled(bool(data.get("value", False)))
+            return
         settings = data.get("settings")
-        if isinstance(settings, dict) and "camera_enabled" in settings:
-            self.set_camera_enabled(bool(settings["camera_enabled"]))
+        if isinstance(settings, dict):
+            if "camera_enabled" in settings:
+                self.set_camera_enabled(bool(settings["camera_enabled"]))
+            if "camera_float_enabled" in settings:
+                self.set_camera_float_enabled(bool(settings["camera_float_enabled"]))
+            return
+            return
 
     def _on_app_resume(self, data) -> None:
         """处理 AppResume 事件。"""

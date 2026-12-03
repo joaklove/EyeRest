@@ -173,6 +173,7 @@ class CameraPage(QWidget):
             "camera_sedentary_enabled",
             "camera_posture_enabled",
             "camera_blink_enabled",
+            "camera_float_enabled",
         ):
             check = QCheckBox(group)
             check.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -190,6 +191,13 @@ class CameraPage(QWidget):
             row_layout.addWidget(check)
             row_layout.addWidget(label, 1)
             form.addRow(row)
+            if key == "camera_float_enabled":
+                hint = QLabel(tr("camera.float_hint_setting"), group)
+                hint.setWordWrap(True)
+                hint.setStyleSheet(
+                    f"color: {tokens.TEXT_SECONDARY}; font-size: {tokens.CAPTION}px;"
+                )
+                form.addRow("", hint)
 
         self._sedentary_spin = NoScrollSpinBox(group)
         self._sedentary_spin.setRange(5, 120)

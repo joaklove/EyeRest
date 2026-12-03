@@ -66,6 +66,9 @@ class BreakService:
         "camera_smart_enabled": default_constants.CAMERA_SMART_ENABLED,
         "camera_sensitivity": default_constants.CAMERA_SENSITIVITY,
         "sedentary_interval": default_constants.CAMERA_SEDENTARY_INTERVAL,
+        "camera_float_enabled": default_constants.CAMERA_FLOAT_ENABLED,
+        "camera_float_on_top": default_constants.CAMERA_FLOAT_ON_TOP,
+        "camera_float_geometry": default_constants.CAMERA_FLOAT_GEOMETRY,
         # --- 统一视觉组件（Skin / 位置 / 强度）---
         "cue_skin": default_constants.CUE_SKIN,                            # 极简眼睛
         "cue_position": default_constants.CUE_POSITION,                    # 底部中央
